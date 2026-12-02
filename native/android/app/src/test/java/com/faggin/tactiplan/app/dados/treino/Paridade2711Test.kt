@@ -279,4 +279,27 @@ class Paridade2711Test {
         assertEquals("s1", o["session_id"]!!.jsonPrimitive.content)
         assertEquals("Vídeo", o["title"]!!.jsonPrimitive.content)
     }
+
+    @Test fun `pastas das sessoes salvas`() = runBlocking {
+        srv.enqueue(MockResponse().setBody("""{"data":[{"id":"p1","nome":"Pré-temporada","sessoes":"2"}]}"""))
+        val ps = api.pastas()
+        assertEquals("/api/treinos-modelo/pastas", srv.takeRequest().path)
+        assertEquals(2, ps[0].sessoes)
+        srv.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"p2","nome":"Goleiros","sessoes":0}"""))
+        assertEquals("p2", api.criarPasta("  Goleiros ").id)
+        assertEquals("Goleiros", JsonApp.parseToJsonElement(srv.takeRequest().body.readUtf8()).jsonObject["nome"]!!.jsonPrimitive.content)
+        srv.enqueue(MockResponse().setBody("{}"))
+        api.moverSessaoSalva("m1", null)
+        val r = srv.takeRequest()
+        assertEquals("PATCH", r.method); assertEquals("/api/treinos-modelo/m1", r.path)
+        assertEquals(JsonNull, JsonApp.parseToJsonElement(r.body.readUtf8()).jsonObject["pasta_id"])
+        srv.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"n1"}"""))
+        api.salvarSessao("X", "s1", "p1")
+        assertEquals("p1", JsonApp.parseToJsonElement(srv.takeRequest().body.readUtf8()).jsonObject["pasta_id"]!!.jsonPrimitive.content)
+        val l = JsonApp.decodeFromString(ListSerializer(SessaoSalva.serializer()), """[{"id":"a","pasta_id":"p1"},{"id":"b"},{"id":"c","pasta_id":"p1"}]""")
+        assertEquals(mapOf(FILTRO_TODAS to 3, FILTRO_SEM_PASTA to 1, "p1" to 2), contagemPorPasta(l))
+        assertEquals(listOf("b"), filtrarPorPasta(l, FILTRO_SEM_PASTA).map { it.id })
+        assertEquals(listOf("a", "c"), filtrarPorPasta(l, "p1").map { it.id })
+        assertEquals("Excluir a pasta \"X\"? A sessão dela vai para \"Sem pasta\".", textoExcluirPasta(PastaSessoes("p", "X"), 1))
+    }
 }

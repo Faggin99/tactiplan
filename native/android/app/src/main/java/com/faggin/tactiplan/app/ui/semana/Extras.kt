@@ -57,6 +57,12 @@ import com.faggin.tactiplan.app.dados.treino.MAX_NOME_SESSAO
 import com.faggin.tactiplan.app.dados.treino.SemanaISO
 import com.faggin.tactiplan.app.dados.treino.ServicoTreino
 import com.faggin.tactiplan.app.dados.treino.SessaoSalva
+import com.faggin.tactiplan.app.dados.treino.filtrarPorPasta
+import com.faggin.tactiplan.app.dados.treino.contagemPorPasta
+import com.faggin.tactiplan.app.dados.treino.MAX_NOME_PASTA
+import com.faggin.tactiplan.app.dados.treino.FILTRO_SEM_PASTA
+import com.faggin.tactiplan.app.dados.treino.FILTRO_TODAS
+import com.faggin.tactiplan.app.dados.treino.PastaSessoes
 import com.faggin.tactiplan.app.dados.treino.TEXTO_ANEXOS_SESSAO
 import com.faggin.tactiplan.app.dados.treino.TEXTO_ARQUIVOS_SEMANA
 import com.faggin.tactiplan.app.dados.treino.TipoDia
@@ -95,6 +101,9 @@ import com.faggin.tactiplan.app.ui.comum.TelaRaiz
 import com.faggin.tactiplan.app.ui.comum.Tom
 import com.faggin.tactiplan.app.ui.comum.VarianteBotao
 import com.faggin.tactiplan.app.ui.t3.CampoData
+import com.faggin.tactiplan.app.ui.t3.LinhaChips
+import com.faggin.tactiplan.app.ui.t3.Seletor
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
 
 // Paridade com o web de 21–27/11/2026 (spec: native/PARIDADE-27-11.md): escudos do jogo, anexos da SESSÃO,
@@ -374,8 +383,10 @@ fun ArquivosDaSemanaTela(amb: AmbienteClube, treino: ServicoTreino, semana: Sema
 
 /** Salvar o período como sessão (pede o nome). */
 @Composable
-fun DialogoSalvarSessao(nomeInicial: String, salvando: Boolean, salvar: (String) -> Unit, cancelar: () -> Unit) {
+fun DialogoSalvarSessao(nomeInicial: String, salvando: Boolean, salvar: (String, String?) -> Unit, cancelar: () -> Unit,
+                        pastas: List<PastaSessoes> = emptyList()) {
     var nome by remember { mutableStateOf(nomeInicial) }
+    var pasta by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = cancelar,
         title = { Text("Salvar sessão") },
@@ -384,10 +395,12 @@ fun DialogoSalvarSessao(nomeInicial: String, salvando: Boolean, salvar: (String)
                 Text("Guarda as atividades (e as mídias) deste treino para usar em outro dia.", style = TactiPlan.tipos.corpo13, color = TactiPlan.cores.tinta2)
                 OutlinedTextField(nome, { nome = it.take(MAX_NOME_SESSAO) }, label = { Text("Nome da sessão") }, singleLine = true,
                     modifier = Modifier.testTag("sessao:nome"))
+                if (pastas.isNotEmpty()) Seletor("Pasta", pasta, listOf<Pair<String?, String>>(null to "Sem pasta") + pastas.map { it.id to it.nome },
+                    { pasta = it }, tag = "sessao:pasta")
             }
         },
         confirmButton = {
-            TextButton(onClick = { salvar(nome.trim()) }, enabled = nome.isNotBlank() && !salvando, modifier = Modifier.testTag("sessao:salvar")) {
+            TextButton(onClick = { salvar(nome.trim(), pasta) }, enabled = nome.isNotBlank() && !salvando, modifier = Modifier.testTag("sessao:salvar")) {
                 Text(if (salvando) "Salvando…" else "Salvar")
             }
         },
@@ -453,25 +466,44 @@ fun SessoesSalvasTela(amb: AmbienteClube, treino: ServicoTreino, voltar: () -> U
     var versao by remember { mutableIntStateOf(0) }
     var aviso by remember { mutableStateOf<String?>(null) }
     var aberta by remember { mutableStateOf<String?>(null) }
+    // PASTAS (02/12/2026): filtro em faixa (Todas · Sem pasta · pastas) e "Pastas" na barra para criar/renomear/excluir
+    var pastas by remember { mutableStateOf<List<PastaSessoes>>(emptyList()) }
+    var filtro by rememberSaveable { mutableStateOf(FILTRO_TODAS) }
+    var gerenciando by remember { mutableStateOf(false) }
+    val podeEditar = ctx.podeEditar("training:edit")
     LaunchedEffect(versao) {
         lista = try { treino.api.sessoesSalvas() } catch (e: Exception) {
             if (!amb.tratarErro(e)) aviso = mensagemErroTreino(e); lista ?: emptyList()
         }
+        pastas = try { treino.api.pastas() } catch (_: Exception) { pastas }
+        if (filtro != FILTRO_TODAS && filtro != FILTRO_SEM_PASTA && pastas.none { it.id == filtro }) filtro = FILTRO_TODAS
     }
     val sel = lista?.firstOrNull { it.id == aberta }
     if (sel != null) {
         androidx.activity.compose.BackHandler { aberta = null }
-        DetalheSessaoSalva(amb, treino, sel, voltar = { aberta = null }, mudou = { versao++ }, apagada = { aberta = null; versao++ })
+        DetalheSessaoSalva(amb, treino, sel, pastas, voltar = { aberta = null }, mudou = { versao++ }, apagada = { aberta = null; versao++ })
         return
     }
     androidx.activity.compose.BackHandler(onBack = voltar)
-    TelaRaiz("Sessões salvas", aoVoltar = voltar, pequena = true) {
+    TelaRaiz("Sessões salvas", aoVoltar = voltar, pequena = true, acoes = {
+        if (podeEditar) IconButton(onClick = { gerenciando = true }, modifier = Modifier.testTag("sessoes:pastas")) {
+            Icon(Icones.camadas, contentDescription = "Pastas")
+        }
+    }) {
         aviso?.let { FaixaTom(it, Tom.AVISO) }
-        val l = lista
+        val todas = lista
+        val cont = contagemPorPasta(todas.orEmpty())
+        if (!todas.isNullOrEmpty() || pastas.isNotEmpty()) {
+            LinhaChips(listOf(FILTRO_TODAS to "Todas · ${cont[FILTRO_TODAS] ?: 0}", FILTRO_SEM_PASTA to "Sem pasta · ${cont[FILTRO_SEM_PASTA] ?: 0}") +
+                pastas.map { it.id to "${it.nome} · ${cont[it.id] ?: 0}" }, filtro, { filtro = it }, "sessoes:filtro")
+        }
+        val l = todas?.let { filtrarPorPasta(it, filtro) }
         when {
             l == null -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = c.acaoTinta)
-            l.isEmpty() -> EstadoVazio(Icones.prancheta, "Nenhuma sessão salva",
-                if (ctx.podeEditar("training:edit")) "Abra um dia de treino na Semana e use \"Salvar sessão\" no menu." else "Quando a comissão salvar treinos, eles aparecem aqui.")
+            todas.isEmpty() -> EstadoVazio(Icones.prancheta, "Nenhuma sessão salva",
+                if (podeEditar) "Abra um dia de treino na Semana e use \"Salvar sessão\" no menu." else "Quando a comissão salvar treinos, eles aparecem aqui.")
+            l.isEmpty() -> EstadoVazio(Icones.prancheta, if (filtro == FILTRO_SEM_PASTA) "Todas as sessões estão em pastas" else "Pasta vazia",
+                "Para pôr uma sessão numa pasta, abra a sessão e escolha a pasta.")
             else -> Cartao(preenchimento = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
                 l.forEachIndexed { i, s ->
                     Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { aberta = s.id }.padding(vertical = 10.dp).testTag("sessao:${s.id}")) {
@@ -486,6 +518,70 @@ fun SessoesSalvasTela(amb: AmbienteClube, treino: ServicoTreino, voltar: () -> U
             }
         }
     }
+    if (gerenciando) GerenciarPastas(amb, treino, pastas, contagemPorPasta(lista.orEmpty()), fechar = { gerenciando = false }, mudou = { versao++ })
+}
+
+/** Criar, renomear e excluir pastas (excluir não apaga as sessões: vão para "Sem pasta"). */
+@Composable
+private fun GerenciarPastas(amb: AmbienteClube, treino: ServicoTreino, pastas: List<PastaSessoes>, contagem: Map<String, Int>,
+                            fechar: () -> Unit, mudou: () -> Unit) {
+    val c = TactiPlan.cores
+    val escopo = rememberCoroutineScope()
+    var nova by remember { mutableStateOf("") }
+    var erro by remember { mutableStateOf<String?>(null) }
+    var editando by remember { mutableStateOf<PastaSessoes?>(null) }
+    var nomeEdit by remember { mutableStateOf("") }
+    var apagando by remember { mutableStateOf<PastaSessoes?>(null) }
+    var ocupado by remember { mutableStateOf(false) }
+    fun rodar(acao: suspend () -> Unit) {
+        ocupado = true; erro = null
+        escopo.launch {
+            try { acao(); mudou() } catch (e: Exception) { if (!amb.tratarErro(e)) erro = mensagemErroTreino(e) }
+            ocupado = false
+        }
+    }
+    AlertDialog(
+        onDismissRequest = fechar,
+        title = { Text("Pastas") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (pastas.isEmpty()) Text("Crie pastas para separar as sessões (ex.: Pré-temporada, Goleiros).", style = TactiPlan.tipos.corpo13, color = c.tinta2)
+                pastas.forEach { p ->
+                    if (editando?.id == p.id) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(nomeEdit, { nomeEdit = it.take(MAX_NOME_PASTA) }, singleLine = true, modifier = Modifier.weight(1f), label = { Text("Nome") })
+                            IconButton(enabled = nomeEdit.isNotBlank() && !ocupado, onClick = {
+                                val alvo = p; editando = null
+                                rodar { treino.api.renomearPasta(alvo.id, nomeEdit) }
+                            }) { Icon(Icones.check, contentDescription = "Salvar nome", tint = c.acaoTinta) }
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icones.camadas, null, Modifier.size(18.dp), tint = c.acaoTinta)
+                            Text(p.nome, style = TactiPlan.tipos.corpo15, color = c.tinta, modifier = Modifier.padding(start = 8.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${contagem[p.id] ?: 0}", style = TactiPlan.tipos.corpo13, color = c.tinta2)
+                            IconButton(onClick = { editando = p; nomeEdit = p.nome }) { Icon(Icones.lapis, contentDescription = "Renomear ${p.nome}", tint = c.tinta2) }
+                            IconButton(onClick = { apagando = p }) { Icon(Icones.lixeira, contentDescription = "Excluir ${p.nome}", tint = c.erroTinta) }
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(nova, { nova = it.take(MAX_NOME_PASTA); erro = null }, singleLine = true, label = { Text("Nova pasta") },
+                        modifier = Modifier.weight(1f).testTag("pastas:nova"))
+                    IconButton(enabled = nova.isNotBlank() && !ocupado, modifier = Modifier.testTag("pastas:criar"), onClick = {
+                        val n = nova; nova = ""
+                        rodar { treino.api.criarPasta(n) }
+                    }) { Icon(Icones.adicionar, contentDescription = "Criar pasta", tint = c.acaoTinta) }
+                }
+                erro?.let { Text(it, style = TactiPlan.tipos.corpo13, color = c.erroTinta) }
+            }
+        },
+        confirmButton = { TextButton(onClick = fechar) { Text("Fechar") } },
+    )
+    apagando?.let { p ->
+        ConfirmarExclusao("Excluir pasta", com.faggin.tactiplan.app.dados.treino.textoExcluirPasta(p, contagem[p.id] ?: 0),
+            cancelar = { apagando = null }, confirmar = { apagando = null; rodar { treino.api.apagarPasta(p.id) } })
+    }
 }
 
 @Composable
@@ -497,7 +593,7 @@ private fun BarraDePilares(partes: List<Pair<String, Int>>) {
 }
 
 @Composable
-private fun DetalheSessaoSalva(amb: AmbienteClube, treino: ServicoTreino, s: SessaoSalva, voltar: () -> Unit, mudou: () -> Unit, apagada: () -> Unit) {
+private fun DetalheSessaoSalva(amb: AmbienteClube, treino: ServicoTreino, s: SessaoSalva, pastas: List<PastaSessoes>, voltar: () -> Unit, mudou: () -> Unit, apagada: () -> Unit) {
     val c = TactiPlan.cores
     val ctx = amb.contexto
     val context = LocalContext.current
@@ -513,6 +609,18 @@ private fun DetalheSessaoSalva(amb: AmbienteClube, treino: ServicoTreino, s: Ses
         ok?.let { FaixaTom(it, Tom.OK) }
         origemDaSessao(s)?.let { Text(it, style = TactiPlan.tipos.corpo13, color = c.tinta2) }
         Text(resumoDaSessaoSalva(s), style = TactiPlan.tipos.corpo13, fontWeight = FontWeight.Medium, color = c.tinta2)
+        if (podeEditar && pastas.isNotEmpty()) {
+            Seletor("Pasta", s.pastaId, listOf<Pair<String?, String>>(null to "Sem pasta") + pastas.map { it.id to it.nome }, { novo ->
+                if (novo != s.pastaId) escopo.launch {
+                    try {
+                        treino.api.moverSessaoSalva(s.id, novo)
+                        ok = pastas.firstOrNull { it.id == novo }?.let { "Sessão na pasta \"${it.nome}\"." } ?: "Sessão sem pasta."
+                        aviso = null
+                        mudou()
+                    } catch (e: Exception) { if (!amb.tratarErro(e)) aviso = mensagemErroTreino(e) }
+                }
+            }, tag = "sessao:pasta")
+        } else if (!podeEditar) pastas.firstOrNull { it.id == s.pastaId }?.let { Text("Pasta: ${it.nome}", style = TactiPlan.tipos.corpo13, color = c.tinta2) }
         if (podeEditar) {
             Botao("Usar em um dia", { usando = true }, Modifier.testTag("sessao:usar"), icone = Icones.calendario)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

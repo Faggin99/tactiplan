@@ -460,6 +460,8 @@ struct EscudosDoJogo: View {
 final class SessoesSalvasModelo: ObservableObject {
     enum Estado: Equatable { case carregando, pronto, erro(String) }
     @Published private(set) var lista: [SessaoSalva] = []
+    /// Pastas (02/12/2026): criadas e nomeadas pelo treinador.
+    @Published private(set) var pastas: [PastaSessoes] = []
     @Published private(set) var estado: Estado = .carregando
     @Published var aviso: String?
     let servico: ServicoTreino
@@ -474,6 +476,7 @@ final class SessoesSalvasModelo: ObservableObject {
         if lista.isEmpty { estado = .carregando }
         do {
             lista = try await servico.api.sessoesSalvas()
+            if let p = try? await servico.api.pastas() { pastas = p }
             estado = .pronto
         } catch is CancellationError {
         } catch {
@@ -483,6 +486,16 @@ final class SessoesSalvasModelo: ObservableObject {
     }
 
     func sessao(_ id: String) -> SessaoSalva? { lista.first { $0.id == id } }
+
+    /// Roda uma ação de pasta e recarrega; erro vira aviso.
+    func pasta(_ acao: @escaping () async throws -> Void) {
+        Task {
+            do { try await acao(); await carregar() } catch {
+                if aoSessaoAcabar(error) { return }
+                aviso = mensagemErroTreino(error)
+            }
+        }
+    }
 }
 
 /// Barra fina dos pilares da sessão (pilar dos blocos ponderado por minutos).
@@ -513,6 +526,8 @@ struct SessoesSalvasTela: View {
     @StateObject private var modelo: SessoesSalvasModelo
     @Environment(\.tema) private var tema
     @State private var busca = ""
+    @State private var filtro = FILTRO_TODAS
+    @State private var gerindoPastas = false
 
     init(sessao: Sessao, contexto: ContextoClube, servico: ServicoTreino, aoSessaoAcabar: @escaping (Error) -> Bool) {
         self.sessao = sessao
@@ -536,12 +551,20 @@ struct SessoesSalvasTela: View {
                     Cartao { EstadoVazio(icone: "bookmark", titulo: "Nenhuma sessão salva ainda",
                                          texto: "Monte um treino, abra o dia e use Salvar sessão. Ele aparece aqui para repetir quando quiser.") }
                 } else {
+                    if !modelo.pastas.isEmpty {
+                        let cont = contagemPorPasta(modelo.lista)
+                        FlowChips(itens: [ItemChip(id: FILTRO_TODAS, rotulo: "Todas · \(cont[FILTRO_TODAS] ?? 0)"),
+                                          ItemChip(id: FILTRO_SEM_PASTA, rotulo: "Sem pasta · \(cont[FILTRO_SEM_PASTA] ?? 0)")]
+                                    + modelo.pastas.map { ItemChip(id: $0.id, rotulo: "\($0.nome) · \(cont[$0.id] ?? 0)") },
+                                  marcados: [filtro], aoTocar: { filtro = $0 })
+                    }
                     if modelo.lista.count > 3 {
                         Campo(dica: "Buscar por nome ou atividade", valor: $busca, envio: .search)
                     }
                     let l = filtradas
                     if l.isEmpty {
-                        Text("Nenhuma sessão com \"\(busca)\".").tipo(Tipos.corpo13).foregroundColor(c.tinta2.color)
+                        Text(busca.isEmpty ? (filtro == FILTRO_SEM_PASTA ? "Todas as sessões estão em pastas." : "Pasta vazia. Para pôr uma sessão aqui, abra a sessão e escolha a pasta em ···.")
+                             : "Nenhuma sessão com \"\(busca)\".").tipo(Tipos.corpo13).foregroundColor(c.tinta2.color)
                     } else {
                         Cartao(preenchimento: PREENCHIMENTO_LISTA) {
                             ForEach(Array(l.enumerated()), id: \.element.id) { i, s in
@@ -556,14 +579,27 @@ struct SessoesSalvasTela: View {
                 }
             }
         }
+        .toolbar {
+            if contexto.podeEditar("training:edit") {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { gerindoPastas = true } label: { Image(systemName: "folder") }
+                        .accessibilityLabel("Pastas")
+                }
+            }
+        }
+        .sheet(isPresented: $gerindoPastas) { PastasFolha(modelo: modelo).environment(\.tema, tema) }
+        .onChange(of: modelo.pastas) { ps in
+            if filtro != FILTRO_TODAS && filtro != FILTRO_SEM_PASTA && !ps.contains(where: { $0.id == filtro }) { filtro = FILTRO_TODAS }
+        }
         .task { await modelo.carregar() }
         .avisoTemporario($modelo.aviso)
     }
 
     private var filtradas: [SessaoSalva] {
+        let base = filtrarPorPasta(modelo.lista, filtro)
         let t = dobrar(busca.trimmingCharacters(in: .whitespaces))
-        guard !t.isEmpty else { return modelo.lista }
-        return modelo.lista.filter { s in
+        guard !t.isEmpty else { return base }
+        return base.filter { s in
             dobrar(s.nome).contains(t) || s.blocos.contains { dobrar("\($0.titulo ?? "") \($0.conteudo ?? "")").contains(t) }
         }
     }
@@ -619,6 +655,9 @@ struct SessaoSalvaTela: View {
                     VStack(alignment: .leading, spacing: 4) {
                         if let o = origemDaSessao(s) { Text(o).tipo(Tipos.corpo13.comPeso(.medio)).foregroundColor(c.tinta2.color) }
                         Text(resumoDaSessao(s)).tipo(Tipos.corpo13).foregroundColor(c.tinta2.color)
+                        if let p = modelo.pastas.first(where: { $0.id == s.pastaId }) {
+                            Label(p.nome, systemImage: "folder").tipo(Tipos.corpo13).foregroundColor(c.acaoTinta.color)
+                        }
                         BarraPilaresSessao(s: s)
                     }
                     if podeEditar, contexto.clube != nil {
@@ -632,6 +671,18 @@ struct SessaoSalvaTela: View {
                         ToolbarItem(placement: .navigationBarTrailing) {
                             Menu {
                                 Button { novoNome = s.nome; renomeando = true } label: { Label("Renomear", systemImage: "pencil") }
+                                if !modelo.pastas.isEmpty {
+                                    Menu {
+                                        Button { mover(s, nil) } label: {
+                                            if s.pastaId == nil { Label("Sem pasta", systemImage: "checkmark") } else { Text("Sem pasta") }
+                                        }
+                                        ForEach(modelo.pastas) { p in
+                                            Button { mover(s, p.id) } label: {
+                                                if s.pastaId == p.id { Label(p.nome, systemImage: "checkmark") } else { Text(p.nome) }
+                                            }
+                                        }
+                                    } label: { Label("Mover para pasta", systemImage: "folder") }
+                                }
                                 Button(role: .destructive) { confirmarExcluir = true } label: { Label("Excluir", systemImage: "trash") }
                             } label: { Image(systemName: "ellipsis.circle") }
                             .accessibilityLabel("Mais ações da sessão")
@@ -659,6 +710,14 @@ struct SessaoSalvaTela: View {
         .overlay { if ocupado { ProgressView().padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)) } }
         .sheet(item: $vendo) { a in VisualizadorArquivo(url: a.url).ignoresSafeArea() }
         .avisoTemporario($aviso)
+    }
+
+    private func mover(_ s: SessaoSalva, _ pastaId: String?) {
+        let nome = modelo.pastas.first { $0.id == pastaId }?.nome
+        modelo.pasta {
+            try await modelo.servico.api.moverSessao(s.id, pastaId: pastaId)
+        }
+        aviso = nome.map { "Sessão na pasta \"\($0)\"." } ?? "Sessão sem pasta."
     }
 
     /// "Salva por Marcos em 20/11".
@@ -917,6 +976,79 @@ struct EscolherSessaoFolha: View {
                 if let n = atividadesQueSeraoTrocadas(error) { pedir = (s, n); return }
                 erro = nil
                 aoAplicar(mensagemErroTreino(error))
+            }
+        }
+    }
+}
+
+
+// MARK: pastas das sessões salvas (02/12/2026)
+
+/// Criar, renomear e excluir pastas (excluir não apaga as sessões: vão para "Sem pasta").
+struct PastasFolha: View {
+    @ObservedObject var modelo: SessoesSalvasModelo
+    @Environment(\.dismiss) private var fechar
+    @Environment(\.tema) private var tema
+    @State private var criando = false
+    @State private var novoNome = ""
+    @State private var renomeando: PastaSessoes?
+    @State private var nomeEdit = ""
+    @State private var apagando: PastaSessoes?
+
+    var body: some View {
+        let c = tema.cores
+        let cont = contagemPorPasta(modelo.lista)
+        NavigationStack {
+            List {
+                if modelo.pastas.isEmpty {
+                    Text("Crie pastas para separar as sessões (ex.: Pré-temporada, Goleiros).")
+                        .tipo(Tipos.corpo13).foregroundColor(c.tinta2.color)
+                }
+                ForEach(modelo.pastas) { p in
+                    HStack {
+                        Label(p.nome, systemImage: "folder").foregroundColor(c.tinta.color)
+                        Spacer()
+                        Text("\(cont[p.id] ?? 0)").tipo(Tipos.corpo13).foregroundColor(c.tinta2.color)
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) { apagando = p } label: { Label("Excluir", systemImage: "trash") }
+                        Button { renomeando = p; nomeEdit = p.nome } label: { Label("Renomear", systemImage: "pencil") }
+                    }
+                    .contextMenu {
+                        Button { renomeando = p; nomeEdit = p.nome } label: { Label("Renomear", systemImage: "pencil") }
+                        Button(role: .destructive) { apagando = p } label: { Label("Excluir", systemImage: "trash") }
+                    }
+                }
+                Button { novoNome = ""; criando = true } label: { Label("Nova pasta", systemImage: "folder.badge.plus") }
+            }
+            .navigationTitle("Pastas")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fechar") { fechar() } } }
+            .alert("Nova pasta", isPresented: $criando) {
+                TextField("Nome da pasta", text: Binding(get: { novoNome }, set: { novoNome = String($0.prefix(MAX_NOME_PASTA)) }))
+                Button("Cancelar", role: .cancel) {}
+                Button("Criar") {
+                    let n = novoNome
+                    guard !n.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+                    modelo.pasta { _ = try await modelo.servico.api.criarPasta(n) }
+                }
+            }
+            .alert("Renomear pasta", isPresented: Binding(get: { renomeando != nil }, set: { if !$0 { renomeando = nil } })) {
+                TextField("Nome da pasta", text: Binding(get: { nomeEdit }, set: { nomeEdit = String($0.prefix(MAX_NOME_PASTA)) }))
+                Button("Cancelar", role: .cancel) {}
+                Button("Salvar") {
+                    if let p = renomeando, !nomeEdit.trimmingCharacters(in: .whitespaces).isEmpty {
+                        let n = nomeEdit
+                        modelo.pasta { try await modelo.servico.api.renomearPasta(p.id, nome: n) }
+                    }
+                }
+            }
+            .confirmationDialog(apagando.map { textoExcluirPasta($0, cont[$0.id] ?? 0) } ?? "",
+                                isPresented: Binding(get: { apagando != nil }, set: { if !$0 { apagando = nil } }), titleVisibility: .visible) {
+                Button("Excluir pasta", role: .destructive) {
+                    if let p = apagando { modelo.pasta { try await modelo.servico.api.apagarPasta(p.id) } }
+                }
+                Button("Cancelar", role: .cancel) {}
             }
         }
     }

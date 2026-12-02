@@ -51,9 +51,47 @@ data class SessaoSalva(
     @Serializable(with = IntFlex::class) val goleiro: Int? = null,
     @Serializable(with = IntFlex::class) val midias: Int? = null,
     val blocos: List<BlocoSessaoSalva> = emptyList(),
+    /** Pasta (02/12/2026, migration 075); null = sem pasta. */
+    @SerialName("pasta_id") val pastaId: String? = null,
 ) {
     val blocosEmOrdem: List<BlocoSessaoSalva> get() = blocos.sortedBy { it.ordem ?: 99 }
 }
+
+/** Pasta das sessões salvas, criada e nomeada pelo treinador. */
+@Serializable
+data class PastaSessoes(
+    val id: String,
+    val nome: String = "",
+    @Serializable(with = IntFlex::class) val sessoes: Int? = null,
+)
+
+fun lerPastas(j: JsonElement): List<PastaSessoes> =
+    JsonApp.decodeFromJsonElement(ListSerializer(PastaSessoes.serializer()), listaOuData(j))
+
+const val MAX_NOME_PASTA = 60
+/** Filtro da lista: todas, sem pasta ou uma pasta. */
+const val FILTRO_TODAS = "__todas"
+const val FILTRO_SEM_PASTA = "__sem"
+
+fun filtrarPorPasta(l: List<SessaoSalva>, filtro: String): List<SessaoSalva> = when (filtro) {
+    FILTRO_TODAS -> l
+    FILTRO_SEM_PASTA -> l.filter { it.pastaId == null }
+    else -> l.filter { it.pastaId == filtro }
+}
+
+/** Quantas sessões em cada filtro (Todas, Sem pasta e cada pasta). */
+fun contagemPorPasta(l: List<SessaoSalva>): Map<String, Int> {
+    val c = mutableMapOf(FILTRO_TODAS to l.size, FILTRO_SEM_PASTA to 0)
+    for (s in l) { val k = s.pastaId ?: FILTRO_SEM_PASTA; c[k] = (c[k] ?: 0) + 1 }
+    return c
+}
+
+fun textoExcluirPasta(p: PastaSessoes, n: Int): String =
+    "Excluir a pasta \"${p.nome}\"? " + when (n) {
+        0 -> "Ela está vazia."
+        1 -> "A sessão dela vai para \"Sem pasta\"."
+        else -> "As $n sessões dela vão para \"Sem pasta\"."
+    }
 
 fun lerSessoesSalvas(j: JsonElement): List<SessaoSalva> =
     JsonApp.decodeFromJsonElement(ListSerializer(SessaoSalva.serializer()), listaOuData(j))

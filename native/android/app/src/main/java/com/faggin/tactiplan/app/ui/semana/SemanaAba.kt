@@ -696,16 +696,18 @@ fun DiaTela(
     }
 
     if (pedirNomeSessao) {
+        var pastasSalvar by remember { mutableStateOf<List<com.faggin.tactiplan.app.dados.treino.PastaSessoes>>(emptyList()) }
+        LaunchedEffect(Unit) { pastasSalvar = try { treino.api.pastas() } catch (_: Exception) { emptyList() } }
         DialogoSalvarSessao(
             nomeInicial = com.faggin.tactiplan.app.dados.treino.nomeSugeridoSessao(dia, diaInteiro.temPeriodos), salvando = salvandoSessao,
-            cancelar = { pedirNomeSessao = false },
-            salvar = { nome ->
+            cancelar = { pedirNomeSessao = false }, pastas = pastasSalvar,
+            salvar = { nome, pasta ->
                 val id = dia.id
                 if (id != null) {
                     salvandoSessao = true
                     escopo.launch {
                         try {
-                            treino.api.salvarSessao(nome, id)
+                            treino.api.salvarSessao(nome, id, pasta)
                             pedirNomeSessao = false
                             avisar("Sessão \"$nome\" salva. Ela fica em Mais › Sessões salvas.")
                         } catch (e: Exception) {

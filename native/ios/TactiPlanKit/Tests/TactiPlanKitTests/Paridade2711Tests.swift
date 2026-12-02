@@ -400,3 +400,16 @@ let JSON_SESSOES_SALVAS = """
         #expect(a.ehLink)
     }
 }
+
+@Suite struct PastasSessoesTests {
+    @Test func pastasFiltroEContagem() throws {
+        let ps = try lerPastas(Json.objeto(["data": .lista([.objeto(["id": .texto("p1"), "nome": .texto("Pré-temporada"), "sessoes": .texto("2")])])]))
+        #expect(ps.first?.sessoes == 2)
+        let dados = #"[{"id":"a","pasta_id":"p1"},{"id":"b","pasta_id":null},{"id":"c","pasta_id":"p1"}]"#.data(using: .utf8)!
+        let l = try JSONDecoder().decode([SessaoSalva].self, from: dados)
+        #expect(contagemPorPasta(l) == [FILTRO_TODAS: 3, FILTRO_SEM_PASTA: 1, "p1": 2])
+        #expect(filtrarPorPasta(l, FILTRO_SEM_PASTA).map(\.id) == ["b"])
+        #expect(filtrarPorPasta(l, "p1").map(\.id) == ["a", "c"])
+        #expect(textoExcluirPasta(PastaSessoes(id: "p", nome: "X"), 1) == "Excluir a pasta \"X\"? A sessão dela vai para \"Sem pasta\".")
+    }
+}

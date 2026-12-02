@@ -81,6 +81,8 @@ public struct SessaoSalva: Codable, Equatable, Sendable, Identifiable {
     public var goleiro: Int
     public var midias: Int
     public var blocos: [BlocoSessaoSalva]
+    /// Pasta (02/12/2026, migration 075); nil = sem pasta.
+    public var pastaId: String? = nil
 
     public init(id: String, nome: String, descricao: String? = nil, criadoPor: String? = nil, criadoEm: String? = nil,
                 origemData: String? = nil, origemPeriodo: String? = nil, atividades: Int = 0, minutos: Int = 0, goleiro: Int = 0,
@@ -92,7 +94,7 @@ public struct SessaoSalva: Codable, Equatable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, nome, descricao, criadoPor = "criado_por", criadoEm = "created_at", origemData = "origem_data"
-        case origemPeriodo = "origem_periodo", atividades, minutos, goleiro, midias, blocos
+        case origemPeriodo = "origem_periodo", atividades, minutos, goleiro, midias, blocos, pastaId = "pasta_id"
     }
 
     public init(from decoder: Decoder) throws {
@@ -109,7 +111,59 @@ public struct SessaoSalva: Codable, Equatable, Sendable, Identifiable {
         goleiro = c.numeroFlex(.goleiro).map { Int($0) } ?? 0
         midias = c.numeroFlex(.midias).map { Int($0) } ?? 0
         blocos = ((try? c.decodeIfPresent([BlocoSessaoSalva].self, forKey: .blocos)) ?? []).sorted { $0.ordem < $1.ordem }
+        pastaId = (try? c.decodeIfPresent(String.self, forKey: .pastaId)).flatMap { $0 }
     }
+}
+
+// MARK: pastas (02/12/2026)
+
+/// Pasta das sessões salvas, criada e nomeada pelo treinador (GET /api/treinos-modelo/pastas).
+public struct PastaSessoes: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var nome: String
+    public var sessoes: Int
+
+    public init(id: String, nome: String, sessoes: Int = 0) { self.id = id; self.nome = nome; self.sessoes = sessoes }
+
+    enum CodingKeys: String, CodingKey { case id, nome, sessoes }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        nome = (try? c.decodeIfPresent(String.self, forKey: .nome)) ?? ""
+        sessoes = c.numeroFlex(.sessoes).map { Int($0) } ?? 0
+    }
+}
+
+public func lerPastas(_ j: Json) throws -> [PastaSessoes] { try listaOuData(j).decodificar([PastaSessoes].self) }
+
+public let MAX_NOME_PASTA = 60
+/// Filtro da lista: todas, sem pasta ou o id de uma pasta.
+public let FILTRO_TODAS = "__todas"
+public let FILTRO_SEM_PASTA = "__sem"
+
+public func filtrarPorPasta(_ l: [SessaoSalva], _ filtro: String) -> [SessaoSalva] {
+    switch filtro {
+    case FILTRO_TODAS: return l
+    case FILTRO_SEM_PASTA: return l.filter { $0.pastaId == nil }
+    default: return l.filter { $0.pastaId == filtro }
+    }
+}
+
+public func contagemPorPasta(_ l: [SessaoSalva]) -> [String: Int] {
+    var c: [String: Int] = [FILTRO_TODAS: l.count, FILTRO_SEM_PASTA: 0]
+    for s in l { c[s.pastaId ?? FILTRO_SEM_PASTA, default: 0] += 1 }
+    return c
+}
+
+public func textoExcluirPasta(_ p: PastaSessoes, _ n: Int) -> String {
+    let resto: String
+    switch n {
+    case 0: resto = "Ela está vazia."
+    case 1: resto = "A sessão dela vai para \"Sem pasta\"."
+    default: resto = "As \(n) sessões dela vão para \"Sem pasta\"."
+    }
+    return "Excluir a pasta \"\(p.nome)\"? " + resto
 }
 
 /// GET /api/treinos-modelo → `{ data: [...] }` (a ordem do servidor é mantida).

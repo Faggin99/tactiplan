@@ -158,13 +158,13 @@ public struct ServicoTreino: Sendable {
 
     /// Salva o treino do período como sessão salva. Devolve o id.
     @discardableResult
-    public func salvarSessao(_ periodo: Dia, nome: String) async throws -> String {
+    public func salvarSessao(_ periodo: Dia, nome: String, pastaId: String? = nil) async throws -> String {
         let n = String(nome.trimmingCharacters(in: .whitespacesAndNewlines).prefix(MAX_NOME_SESSAO))
         guard !n.isEmpty else { throw ErroApi(status: 0, codigo: "NOME", mensagem: MSG_NOME_SESSAO) }
         guard podeSalvarSessao(periodo), let id = periodo.id else {
             throw ErroApi(status: 0, codigo: "SEM_ATIVIDADES", mensagem: "Esse treino ainda não tem atividades")
         }
-        return try await api.salvarSessao(nome: n, sessaoId: id)
+        return try await api.salvarSessao(nome: n, sessaoId: id, pastaId: pastaId)
     }
 
     /// Usa a sessão salva no período de TREINO (cria a semana antes, se o dia não existe). Sem `substituir` e com

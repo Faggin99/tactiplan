@@ -68,6 +68,8 @@ object CaminhosTreino {
     const val sessoesSalvas = "/treinos-modelo"
     fun sessaoSalva(id: String) = "/treinos-modelo/${codificarComponente(id)}"
     fun aplicarSessaoSalva(id: String) = "/treinos-modelo/${codificarComponente(id)}/aplicar"
+    const val pastas = "/treinos-modelo/pastas"
+    fun pasta(id: String) = "/treinos-modelo/pastas/${codificarComponente(id)}"
     fun arquivosSemana(semana: String, clube: String) =
         "/arquivos-semana?week=${codificarComponente(semana)}&club_id=${codificarComponente(clube)}"
     const val enviarArquivoSemana = "/arquivos-semana"
@@ -181,7 +183,14 @@ interface ApiTreino {
     suspend fun adicionarLinkDaSessao(sessaoId: String, url: String, titulo: String?): Anexo = throw UnsupportedOperationException("link da sessão")
     // sessões salvas (/api/treinos-modelo)
     suspend fun sessoesSalvas(): List<SessaoSalva> = emptyList()
-    suspend fun salvarSessao(nome: String, sessaoId: String): String = throw UnsupportedOperationException("salvar sessão")
+    suspend fun salvarSessao(nome: String, sessaoId: String, pastaId: String? = null): String = throw UnsupportedOperationException("salvar sessão")
+    // pastas das sessões salvas (/api/treinos-modelo/pastas)
+    suspend fun pastas(): List<PastaSessoes> = emptyList()
+    suspend fun criarPasta(nome: String): PastaSessoes = throw UnsupportedOperationException("pasta")
+    suspend fun renomearPasta(id: String, nome: String): Unit = throw UnsupportedOperationException("pasta")
+    suspend fun apagarPasta(id: String): Unit = throw UnsupportedOperationException("pasta")
+    /** PATCH /treinos-modelo/:id { pasta_id } — null = sem pasta. */
+    suspend fun moverSessaoSalva(id: String, pastaId: String?): Unit = throw UnsupportedOperationException("pasta")
     suspend fun renomearSessaoSalva(id: String, nome: String): Unit = throw UnsupportedOperationException("renomear sessão")
     suspend fun apagarSessaoSalva(id: String): Unit = throw UnsupportedOperationException("apagar sessão")
     /** 409 TEM_ATIVIDADES (ErroApi.extras["atividades"]) quando o treino já tem atividades e `substituir` é false. */
@@ -436,9 +445,26 @@ class ApiTreinoHttp(
 
     override suspend fun sessoesSalvas(): List<SessaoSalva> = lerSessoesSalvas(j(CaminhosTreino.sessoesSalvas))
 
-    override suspend fun salvarSessao(nome: String, sessaoId: String): String {
-        val r = j(CaminhosTreino.sessoesSalvas, "POST", buildJsonObject { put("nome", nome.trim().take(MAX_NOME_SESSAO)); put("session_id", sessaoId) })
+    override suspend fun salvarSessao(nome: String, sessaoId: String, pastaId: String?): String {
+        val r = j(CaminhosTreino.sessoesSalvas, "POST", buildJsonObject {
+            put("nome", nome.trim().take(MAX_NOME_SESSAO)); put("session_id", sessaoId); if (pastaId != null) put("pasta_id", pastaId)
+        })
         return ((r as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull ?: throw ErroApi(0, null, ErroApi.MSG_FALHA)
+    }
+
+    override suspend fun pastas(): List<PastaSessoes> = lerPastas(j(CaminhosTreino.pastas))
+
+    override suspend fun criarPasta(nome: String): PastaSessoes =
+        json.decodeFromJsonElement(PastaSessoes.serializer(), j(CaminhosTreino.pastas, "POST", buildJsonObject { put("nome", nome.trim().take(MAX_NOME_PASTA)) }))
+
+    override suspend fun renomearPasta(id: String, nome: String) {
+        j(CaminhosTreino.pasta(id), "PATCH", buildJsonObject { put("nome", nome.trim().take(MAX_NOME_PASTA)) })
+    }
+
+    override suspend fun apagarPasta(id: String) { j(CaminhosTreino.pasta(id), "DELETE") }
+
+    override suspend fun moverSessaoSalva(id: String, pastaId: String?) {
+        j(CaminhosTreino.sessaoSalva(id), "PATCH", buildJsonObject { put("pasta_id", pastaId?.let { JsonPrimitive(it) } ?: JsonNull) })
     }
 
     override suspend fun renomearSessaoSalva(id: String, nome: String) {

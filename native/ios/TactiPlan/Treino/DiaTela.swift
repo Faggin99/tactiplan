@@ -48,6 +48,8 @@ struct DiaTela: View {
     @State private var novoEhTransicao = false
     /// "Salvar sessão": pede o nome.
     @State private var pedirNomeSessao = false
+    @State private var pastasParaSalvar: [PastaSessoes] = []
+    @State private var sessaoRecemSalva: String?
     @State private var nomeSessao = ""
     /// "Usar sessão salva": lista das sessões.
     @State private var usandoSessao = false
@@ -223,6 +225,20 @@ struct DiaTela: View {
                 Task { await modelo.invalidar() }
             }
             .environment(\.tema, tema)
+        }
+        .confirmationDialog("Guardar numa pasta?", isPresented: Binding(get: { sessaoRecemSalva != nil }, set: { if !$0 { sessaoRecemSalva = nil } }),
+                            titleVisibility: .visible) {
+            ForEach(pastasParaSalvar) { p in
+                Button(p.nome) {
+                    if let id = sessaoRecemSalva {
+                        Task {
+                            do { try await modelo.servico.api.moverSessao(id, pastaId: p.id); aviso = "Sessão na pasta \"\(p.nome)\"." }
+                            catch { if !app.controle.tratarErro(error, token: sessao.token) { aviso = mensagemErroTreino(error) } }
+                        }
+                    }
+                }
+            }
+            Button("Deixar sem pasta", role: .cancel) {}
         }
         .alert("Salvar sessão", isPresented: $pedirNomeSessao) {
             TextField("Nome da sessão", text: Binding(get: { nomeSessao }, set: { nomeSessao = String($0.prefix(MAX_NOME_SESSAO)) }))
@@ -451,8 +467,13 @@ struct DiaTela: View {
         Task {
             defer { ocupado = false }
             do {
-                try await modelo.servico.salvarSessao(d, nome: nome)
+                let id = try await modelo.servico.salvarSessao(d, nome: nome)
                 aviso = "\"\(nome.trimmingCharacters(in: .whitespacesAndNewlines))\" está em Sessões salvas."
+                // pastas (02/12/2026): com pastas criadas, pergunta em qual guardar
+                if let ps = try? await modelo.servico.api.pastas(), !ps.isEmpty {
+                    pastasParaSalvar = ps
+                    sessaoRecemSalva = id
+                }
             } catch {
                 if app.controle.tratarErro(error, token: sessao.token) { return }
                 aviso = mensagemErroTreino(error)

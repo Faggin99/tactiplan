@@ -34,6 +34,8 @@ public enum CaminhosTreino {
     public static func relatorio(_ tipo: String) -> String { "/reports/\(codificarComponente(tipo))" }
     public static let sessoesSalvas = "/treinos-modelo"
     public static func sessaoSalva(_ id: String) -> String { "/treinos-modelo/\(codificarComponente(id))" }
+    public static let pastas = "/treinos-modelo/pastas"
+    public static func pasta(_ id: String) -> String { "/treinos-modelo/pastas/\(codificarComponente(id))" }
     public static func aplicarSessao(_ id: String) -> String { "/treinos-modelo/\(codificarComponente(id))/aplicar" }
     public static let enviarArquivoSemana = "/arquivos-semana"
     public static func arquivosSemana(_ semana: String, clube: String) -> String {
@@ -206,8 +208,15 @@ public protocol ApiTreino: Sendable {
     func marcarTransicao(_ diaId: String, _ transicao: Bool) async throws
     /// Sessões salvas (/api/treinos-modelo).
     func sessoesSalvas() async throws -> [SessaoSalva]
-    func salvarSessao(nome: String, sessaoId: String) async throws -> String
+    func salvarSessao(nome: String, sessaoId: String, pastaId: String?) async throws -> String
     func renomearSessao(_ id: String, nome: String) async throws
+    /// Pastas das sessões salvas (/api/treinos-modelo/pastas).
+    func pastas() async throws -> [PastaSessoes]
+    func criarPasta(_ nome: String) async throws -> PastaSessoes
+    func renomearPasta(_ id: String, nome: String) async throws
+    func apagarPasta(_ id: String) async throws
+    /// PATCH /treinos-modelo/:id { pasta_id } — nil = sem pasta.
+    func moverSessao(_ id: String, pastaId: String?) async throws
     func excluirSessao(_ id: String) async throws
     /// 409 TEM_ATIVIDADES (ErroApi.extras["atividades"]) quando o treino já tem atividades e `substituir` é false.
     func aplicarSessao(_ id: String, sessaoId: String, substituir: Bool) async throws
@@ -233,7 +242,12 @@ extension ApiTreino {
     public func adicionarLinkAnalise(_ sessaoId: String, secao: String, titulo: String?, url: String) async throws -> [MidiaAnalise] { throw ErroApi.offline() }
     public func marcarTransicao(_ diaId: String, _ transicao: Bool) async throws { throw ErroApi.offline() }
     public func sessoesSalvas() async throws -> [SessaoSalva] { [] }
-    public func salvarSessao(nome: String, sessaoId: String) async throws -> String { throw ErroApi.offline() }
+    public func salvarSessao(nome: String, sessaoId: String, pastaId: String?) async throws -> String { throw ErroApi.offline() }
+    public func pastas() async throws -> [PastaSessoes] { [] }
+    public func criarPasta(_ nome: String) async throws -> PastaSessoes { throw ErroApi.offline() }
+    public func renomearPasta(_ id: String, nome: String) async throws { throw ErroApi.offline() }
+    public func apagarPasta(_ id: String) async throws { throw ErroApi.offline() }
+    public func moverSessao(_ id: String, pastaId: String?) async throws { throw ErroApi.offline() }
     public func renomearSessao(_ id: String, nome: String) async throws { throw ErroApi.offline() }
     public func excluirSessao(_ id: String) async throws { throw ErroApi.offline() }
     public func aplicarSessao(_ id: String, sessaoId: String, substituir: Bool) async throws { throw ErroApi.offline() }
@@ -497,11 +511,37 @@ extension ApiTreinoHttp {
         try lerSessoesSalvas(try await api.chamarJson(CaminhosTreino.sessoesSalvas, token: token, cabecalhos: cabecalhos))
     }
 
-    public func salvarSessao(nome: String, sessaoId: String) async throws -> String {
+    public func salvarSessao(nome: String, sessaoId: String, pastaId: String?) async throws -> String {
+        var corpo: [String: Json] = ["nome": .texto(nome), "session_id": .texto(sessaoId)]
+        if let p = pastaId { corpo["pasta_id"] = .texto(p) }
         let j = try await api.chamarJson(CaminhosTreino.sessoesSalvas, metodo: "POST",
-                                         corpo: ["nome": .texto(nome), "session_id": .texto(sessaoId)], token: token, cabecalhos: cabecalhos)
+                                         corpo: .objeto(corpo), token: token, cabecalhos: cabecalhos)
         guard let id = j["id"]?.texto else { throw ErroApi(status: 0, codigo: nil, mensagem: ErroApi.MSG_FALHA) }
         return id
+    }
+
+    public func pastas() async throws -> [PastaSessoes] {
+        try lerPastas(try await api.chamarJson(CaminhosTreino.pastas, token: token, cabecalhos: cabecalhos))
+    }
+
+    public func criarPasta(_ nome: String) async throws -> PastaSessoes {
+        let n = String(nome.trimmingCharacters(in: .whitespacesAndNewlines).prefix(MAX_NOME_PASTA))
+        return try await api.chamarJson(CaminhosTreino.pastas, metodo: "POST", corpo: ["nome": .texto(n)], token: token, cabecalhos: cabecalhos)
+            .decodificar(PastaSessoes.self)
+    }
+
+    public func renomearPasta(_ id: String, nome: String) async throws {
+        let n = String(nome.trimmingCharacters(in: .whitespacesAndNewlines).prefix(MAX_NOME_PASTA))
+        _ = try await api.chamarJson(CaminhosTreino.pasta(id), metodo: "PATCH", corpo: ["nome": .texto(n)], token: token, cabecalhos: cabecalhos)
+    }
+
+    public func apagarPasta(_ id: String) async throws {
+        _ = try await api.chamarJson(CaminhosTreino.pasta(id), metodo: "DELETE", token: token, cabecalhos: cabecalhos)
+    }
+
+    public func moverSessao(_ id: String, pastaId: String?) async throws {
+        _ = try await api.chamarJson(CaminhosTreino.sessaoSalva(id), metodo: "PATCH",
+                                     corpo: .objeto(["pasta_id": pastaId.map { .texto($0) } ?? .nulo]), token: token, cabecalhos: cabecalhos)
     }
 
     public func renomearSessao(_ id: String, nome: String) async throws {
