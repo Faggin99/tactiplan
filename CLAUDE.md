@@ -430,3 +430,16 @@ Spec única: `native/PARIDADE-27-11.md`. Android e iOS (Kit + telas) ganharam:
   Valida http(s) com domínio (sem esquema = https; `linkValido` exportado de routes/files.js). Conta no limite de 15 da sessão;
   não entra em estatísticas nem nas fotos do PDF; excluir pelo DELETE de sempre. Web: botão "Link" na gaveta (AnexosSessao.jsx);
   apps: botão "Link" no cartão Anexos da sessão (abre no navegador do aparelho).
+
+## Ajustes de 02/12/2026
+- PLANTEL › Exportar › "Só o campograma (imagem)": PNG IGUAL à tela. Sem biblioteca (instalar html-to-image foi barrado):
+  `frontend/src/lib/capturarElemento.js` clona o elemento com os estilos calculados, troca imagens por data URL, EMBUTE as
+  @font-face usadas (sem isso o SVG cai numa fonte substituta e corta os nomes) e desenha via <svg><foreignObject> num canvas
+  (escala 2). A foto é de uma CÓPIA fora da tela (`Campograma exportar`, 1150 px, deitado) — não depende da janela; usa o
+  mesmo filtro de categoria e de DM da tela (`mostrarDmInicial`/`onMostrarDm`). `ExportMenu.extraPdfItems` aceita `icon`.
+- SESSÕES SALVAS com PASTAS (migration 075 `treinos_modelo_pastas` + `treinos_modelo.pasta_id` ON DELETE SET NULL; nome único
+  por conta sem diferenciar maiúsculas → 409). Rotas `/api/treinos-modelo/pastas` (GET com nº de sessões · POST {nome} · PATCH
+  /:id {nome} · DELETE /:id — as sessões vão para "Sem pasta"); POST /api/treinos-modelo e PATCH /:id aceitam `pasta_id`
+  (PATCH agora só mexe nas chaves que vierem). Web: coluna "Pastas" (Todas · Sem pasta · pastas, criar/renomear/excluir;
+  faixa rolável no celular; última pasta lembrada em localStorage `tp.sessoes.pasta`), ícone de pasta em cada sessão (select
+  transparente por cima) e campo "Pasta" ao salvar no resumo do dia. Apps: ainda não mostram pastas (ignoram `pasta_id`).

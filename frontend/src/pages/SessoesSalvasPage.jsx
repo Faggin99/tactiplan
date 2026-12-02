@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookmarkCheck, CopyPlus, Pencil, Search, Trash2, CalendarDays, Check, ChevronDown, ChevronRight, Paperclip } from 'lucide-react';
+import { BookmarkCheck, CopyPlus, Pencil, Search, Trash2, CalendarDays, Check, ChevronDown, ChevronRight, Paperclip, Folder, FolderOpen, FolderPlus, Inbox, Layers, X } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useClub } from '../contexts/ClubContext';
 import { useCan } from '../hooks/useCan';
@@ -16,6 +16,10 @@ import { notify } from '../lib/notify';
 // Salvar: Programação › clique no dia (resumo) › "Salvar sessão" — ou botão direito no dia.
 // Aqui: ver o que tem em cada sessão, usar em um dia (escolhe a data e o período), renomear e excluir.
 // API: /api/treinos-modelo (GET, PATCH, DELETE, POST /:id/aplicar).
+// PASTAS (02/12/2026): o treinador cria e nomeia pastas (coluna à esquerda no computador, faixa no celular) e move cada
+// sessão pelo seletor da linha. Excluir a pasta não apaga as sessões: elas vão para "Sem pasta". API /treinos-modelo/pastas.
+const TODAS = '__todas';
+const SEM_PASTA = '__sem';
 
 const ORDEM_PILAR = ['tatico', 'fisico', 'tecnico', 'mental'];
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
@@ -52,18 +56,33 @@ export function SessoesSalvasPage() {
   const [busca, setBusca] = useState('');
   const [usando, setUsando] = useState(null); // sessão salva escolhida para "Usar em um dia"
   const [aberta, setAberta] = useState(null); // linha aberta (detalhe)
+  const [pastas, setPastas] = useState([]);
+  const [pastaSel, setPastaSel] = useState(() => { try { return localStorage.getItem('tp.sessoes.pasta') || TODAS; } catch { return TODAS; } });
+  const escolherPasta = (id) => { setPastaSel(id); try { localStorage.setItem('tp.sessoes.pasta', id); } catch { /* sem storage */ } };
 
-  const carregar = () => trainingService.listarModelos()
-    .then((l) => { setModelos(l); setErro(null); })
+  const carregar = () => Promise.all([trainingService.listarModelos(), trainingService.listarPastas().catch(() => [])])
+    .then(([l, p]) => { setModelos(l); setPastas(p); setErro(null); })
     .catch((e) => { setModelos([]); setErro(e.message || 'Não foi possível carregar as sessões salvas.'); });
   useEffect(() => { carregar(); }, []);
+  // pasta escolhida que não existe mais (excluída em outro aparelho) → Todas
+  useEffect(() => { if (pastaSel !== TODAS && pastaSel !== SEM_PASTA && modelos && !pastas.some((p) => p.id === pastaSel)) escolherPasta(TODAS); }, [pastas, modelos]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const contagem = useMemo(() => {
+    const c = { [TODAS]: (modelos || []).length, [SEM_PASTA]: 0 };
+    for (const m of modelos || []) { const k = m.pasta_id || SEM_PASTA; c[k] = (c[k] || 0) + 1; }
+    return c;
+  }, [modelos]);
 
   const filtrados = useMemo(() => {
+    let l = modelos || [];
+    if (pastaSel === SEM_PASTA) l = l.filter((m) => !m.pasta_id);
+    else if (pastaSel !== TODAS) l = l.filter((m) => m.pasta_id === pastaSel);
     const t = busca.trim().toLowerCase();
-    if (!t) return modelos || [];
-    return (modelos || []).filter((m) => m.nome.toLowerCase().includes(t)
+    if (!t) return l;
+    return l.filter((m) => m.nome.toLowerCase().includes(t)
       || m.blocos.some((b) => `${b.titulo || ''} ${b.conteudo || ''}`.toLowerCase().includes(t)));
-  }, [modelos, busca]);
+  }, [modelos, busca, pastaSel]);
+  const nomePastaSel = pastaSel === TODAS ? null : pastaSel === SEM_PASTA ? 'Sem pasta' : pastas.find((p) => p.id === pastaSel)?.nome;
 
   return (
     <div style={{ maxWidth: 1600, margin: '0 auto', padding: isMobile ? '1rem' : '1.5rem 1.75rem 2.5rem' }}>
@@ -92,22 +111,154 @@ export function SessoesSalvasPage() {
         <p style={{ color: colors.textSecondary, fontSize: '0.9rem' }}>Carregando…</p>
       ) : erro ? (
         <p role="alert" style={{ color: '#dc2626', fontSize: '0.9rem' }}>{erro}</p>
-      ) : modelos.length === 0 ? (
+      ) : modelos.length === 0 && pastas.length === 0 ? (
         <Vazio colors={colors} />
-      ) : filtrados.length === 0 ? (
-        <p style={{ color: colors.textSecondary, fontSize: '0.9rem' }}>Nenhuma sessão com "{busca}".</p>
       ) : (
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-          {filtrados.map((m) => (
-            <LinhaSessao key={m.id} m={m} colors={colors} isMobile={isMobile} podeEditar={podeEditar}
-              aberta={aberta === m.id} onAbrir={() => setAberta(aberta === m.id ? null : m.id)}
-              onUsar={() => setUsando(m)} onMudou={carregar} />
-          ))}
-        </ul>
+        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '230px minmax(0, 1fr)', gap: isMobile ? '0.75rem' : '1.25rem', alignItems: 'start' }}>
+          <Pastas pastas={pastas} contagem={contagem} sel={pastaSel} onSel={escolherPasta} podeEditar={podeEditar}
+            colors={colors} isMobile={isMobile} onMudou={carregar} />
+          <div style={{ minWidth: 0 }}>
+            {nomePastaSel && (
+              <h2 style={{ margin: '0 0 0.6rem', fontSize: '1rem', fontWeight: 700, color: colors.text, display: 'flex', alignItems: 'center', gap: 8 }}>
+                {pastaSel === SEM_PASTA ? <Inbox size={17} aria-hidden="true" /> : <FolderOpen size={17} aria-hidden="true" style={{ color: colors.primary }} />}
+                {nomePastaSel}
+                <span style={{ fontWeight: 500, fontSize: '0.85rem', color: colors.textSecondary }}>{filtrados.length}</span>
+              </h2>
+            )}
+            {filtrados.length === 0 ? (
+              <div style={{ border: `1px dashed ${colors.border}`, borderRadius: '0.7rem', padding: '1.5rem 1rem', textAlign: 'center', color: colors.textSecondary, fontSize: '0.88rem' }}>
+                {busca.trim() ? `Nenhuma sessão com "${busca}"${nomePastaSel ? ' nesta pasta' : ''}.`
+                  : pastaSel === SEM_PASTA ? 'Todas as sessões estão em pastas.'
+                    : 'Pasta vazia. Para pôr uma sessão aqui, escolha esta pasta no seletor da linha da sessão (em Todas).'}
+              </div>
+            ) : (
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                {filtrados.map((m) => (
+                  <LinhaSessao key={m.id} m={m} colors={colors} isMobile={isMobile} podeEditar={podeEditar} pastas={pastas}
+                    aberta={aberta === m.id} onAbrir={() => setAberta(aberta === m.id ? null : m.id)}
+                    onUsar={() => setUsando(m)} onMudou={carregar} />
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
       )}
 
       {usando && <UsarEmUmDia modelo={usando} onClose={() => setUsando(null)} />}
     </div>
+  );
+}
+
+// Coluna das pastas (computador) / faixa rolável (celular). Criar, renomear e excluir na própria lista.
+function Pastas({ pastas, contagem, sel, onSel, podeEditar, colors, isMobile, onMudou }) {
+  const [criando, setCriando] = useState(false);
+  const [novoNome, setNovoNome] = useState('');
+  const [editando, setEditando] = useState(null); // id da pasta sendo renomeada
+  const [nomeEdit, setNomeEdit] = useState('');
+  const [apagando, setApagando] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+
+  const criar = async () => {
+    const n = novoNome.trim();
+    if (!n) { setCriando(false); return; }
+    setOcupado(true);
+    try { const p = await trainingService.criarPasta(n); setNovoNome(''); setCriando(false); await onMudou(); if (p?.id) onSel(p.id); }
+    catch (e) { notify.error(e.message || 'Não foi possível criar a pasta.'); }
+    finally { setOcupado(false); }
+  };
+  const renomear = async (p) => {
+    const n = nomeEdit.trim();
+    if (!n || n === p.nome) { setEditando(null); return; }
+    setOcupado(true);
+    try { await trainingService.renomearPasta(p.id, n); setEditando(null); onMudou(); }
+    catch (e) { notify.error(e.message || 'Não foi possível renomear a pasta.'); }
+    finally { setOcupado(false); }
+  };
+  const excluir = async (p) => {
+    setOcupado(true);
+    try { await trainingService.excluirPasta(p.id); setApagando(null); if (sel === p.id) onSel(TODAS); notify.success(`Pasta "${p.nome}" excluída. As sessões dela foram para "Sem pasta".`); onMudou(); }
+    catch (e) { notify.error(e.message || 'Não foi possível excluir a pasta.'); }
+    finally { setOcupado(false); }
+  };
+
+  const item = (id, rotulo, Icone, extra = null, naLinha = false) => {
+    const ativo = sel === id;
+    return (
+      <button type="button" onClick={() => onSel(id)} aria-pressed={ativo}
+        style={{ display: 'flex', alignItems: 'center', gap: 8, width: isMobile || naLinha ? 'auto' : '100%', flex: naLinha ? '1 1 auto' : undefined, minWidth: naLinha ? 0 : undefined, flexShrink: naLinha ? 1 : 0, padding: '0.45rem 0.6rem', borderRadius: 8,
+          border: isMobile ? `1px solid ${ativo ? colors.primary : colors.border}` : 'none',
+          backgroundColor: ativo ? `${colors.primary}1f` : (isMobile ? colors.surface : 'transparent'),
+          color: ativo ? colors.text : colors.textSecondary, fontWeight: ativo ? 700 : 500, fontSize: '0.86rem', fontFamily: 'inherit', cursor: 'pointer', textAlign: 'left', whiteSpace: 'nowrap' }}>
+        <Icone size={16} aria-hidden="true" style={{ flexShrink: 0, color: ativo ? colors.primary : colors.textSecondary }} />
+        <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{rotulo}</span>
+        <span style={{ fontSize: '0.76rem', fontVariantNumeric: 'tabular-nums', color: colors.textSecondary }}>{contagem[id] || 0}</span>
+        {extra}
+      </button>
+    );
+  };
+  const iconBtn = { border: 'none', background: 'none', color: colors.textSecondary, cursor: 'pointer', padding: 4, borderRadius: 6, display: 'inline-flex' };
+  const campo = { flex: 1, minWidth: 0, padding: '0.35rem 0.5rem', borderRadius: 6, border: `1px solid ${colors.primary}`, backgroundColor: colors.background, color: colors.text, fontSize: '0.86rem', fontFamily: 'inherit' };
+
+  const formNova = criando && (
+    <form onSubmit={(e) => { e.preventDefault(); criar(); }} style={{ display: 'flex', gap: 4, alignItems: 'center', flexShrink: 0, minWidth: isMobile ? 220 : 0 }}>
+      <input autoFocus value={novoNome} maxLength={60} onChange={(e) => setNovoNome(e.target.value)} placeholder="Nome da pasta" aria-label="Nome da nova pasta"
+        onKeyDown={(e) => { if (e.key === 'Escape') { setCriando(false); setNovoNome(''); } }} style={campo} />
+      <button type="submit" disabled={ocupado} aria-label="Criar pasta" style={{ ...iconBtn, color: colors.primary }}><Check size={17} /></button>
+      <button type="button" onClick={() => { setCriando(false); setNovoNome(''); }} aria-label="Cancelar" style={iconBtn}><X size={16} /></button>
+    </form>
+  );
+  const botaoNova = podeEditar && !criando && (
+    <button type="button" onClick={() => setCriando(true)}
+      style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, padding: '0.45rem 0.6rem', borderRadius: 8, border: `1px dashed ${colors.border}`, background: 'none', color: colors.primary, fontWeight: 600, fontSize: '0.84rem', fontFamily: 'inherit', cursor: 'pointer', width: isMobile ? 'auto' : '100%' }}>
+      <FolderPlus size={16} aria-hidden="true" /> Nova pasta
+    </button>
+  );
+
+  if (isMobile) {
+    return (
+      <nav aria-label="Pastas" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
+        {item(TODAS, 'Todas', Layers)}
+        {item(SEM_PASTA, 'Sem pasta', Inbox)}
+        {pastas.map((p) => <span key={p.id} style={{ flexShrink: 0 }}>{item(p.id, p.nome, sel === p.id ? FolderOpen : Folder)}</span>)}
+        {formNova}{botaoNova}
+      </nav>
+    );
+  }
+  return (
+    <nav aria-label="Pastas" style={{ position: 'sticky', top: 12, display: 'flex', flexDirection: 'column', gap: 2, padding: '0.6rem', border: `1px solid ${colors.border}`, borderRadius: '0.7rem', backgroundColor: colors.surface }}>
+      <span style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: colors.textSecondary, padding: '0.2rem 0.6rem 0.35rem' }}>Pastas</span>
+      {item(TODAS, 'Todas as sessões', Layers)}
+      {item(SEM_PASTA, 'Sem pasta', Inbox)}
+      {pastas.length > 0 && <hr style={{ border: 'none', borderTop: `1px solid ${colors.border}`, margin: '0.35rem 0' }} />}
+      {pastas.map((p) => (
+        editando === p.id ? (
+          <form key={p.id} onSubmit={(e) => { e.preventDefault(); renomear(p); }} style={{ display: 'flex', gap: 4, alignItems: 'center', padding: '0.2rem 0' }}>
+            <input autoFocus value={nomeEdit} maxLength={60} onChange={(e) => setNomeEdit(e.target.value)} aria-label="Novo nome da pasta"
+              onKeyDown={(e) => { if (e.key === 'Escape') setEditando(null); }} style={campo} />
+            <button type="submit" disabled={ocupado} aria-label="Salvar nome" style={{ ...iconBtn, color: colors.primary }}><Check size={17} /></button>
+          </form>
+        ) : apagando === p.id ? (
+          <div key={p.id} style={{ padding: '0.45rem 0.6rem', borderRadius: 8, backgroundColor: colors.background, fontSize: '0.8rem', color: colors.text }}>
+            Excluir "{p.nome}"? {(contagem[p.id] || 0) === 0 ? 'A pasta está vazia.' : (contagem[p.id] === 1 ? 'A sessão dela vai' : `As ${contagem[p.id]} sessões dela vão`) + ' para "Sem pasta".'}
+            <span style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+              <Button size="sm" variant="secondary" onClick={() => setApagando(null)} disabled={ocupado}>Não</Button>
+              <Button size="sm" variant="danger" onClick={() => excluir(p)} disabled={ocupado}>Excluir</Button>
+            </span>
+          </div>
+        ) : (
+          <div key={p.id} className="tp-pasta" style={{ display: 'flex', alignItems: 'center' }}>
+            {item(p.id, p.nome, sel === p.id ? FolderOpen : Folder, null, true)}
+            {podeEditar && (
+              <span style={{ display: 'inline-flex', flexShrink: 0 }}>
+                <button type="button" onClick={() => { setEditando(p.id); setNomeEdit(p.nome); }} title="Renomear pasta" aria-label={`Renomear a pasta ${p.nome}`} style={iconBtn}><Pencil size={13} /></button>
+                <button type="button" onClick={() => setApagando(p.id)} title="Excluir pasta" aria-label={`Excluir a pasta ${p.nome}`} style={iconBtn}><Trash2 size={13} /></button>
+              </span>
+            )}
+          </div>
+        )
+      ))}
+      <div style={{ marginTop: 6 }}>{formNova}{botaoNova}</div>
+    </nav>
   );
 }
 
@@ -130,7 +281,7 @@ function Vazio({ colors }) {
 // cada bloco numa coluna com título, descrição e as mídias salvas junto.
 const ABREV = { 'Academia': 'Acad.', 'Ativação': 'Ativ.', 'Atividade 1': 'A1', 'Atividade 2': 'A2', 'Atividade 3': 'A3', 'Treino de goleiro': 'Gol' };
 
-function LinhaSessao({ m, colors, isMobile, podeEditar, aberta, onAbrir, onUsar, onMudou }) {
+function LinhaSessao({ m, colors, isMobile, podeEditar, pastas = [], aberta, onAbrir, onUsar, onMudou }) {
   const [renomeando, setRenomeando] = useState(false);
   const [nome, setNome] = useState(m.nome);
   const [apagando, setApagando] = useState(false);
@@ -152,6 +303,16 @@ function LinhaSessao({ m, colors, isMobile, podeEditar, aberta, onAbrir, onUsar,
     setOcupado(true);
     try { await trainingService.renomearModelo(m.id, n); setRenomeando(false); onMudou(); }
     catch (e) { notify.error(e.message || 'Não foi possível renomear.'); }
+    finally { setOcupado(false); }
+  };
+  const mover = async (pastaId) => {
+    setOcupado(true);
+    try {
+      await trainingService.moverModelo(m.id, pastaId || null);
+      const p = pastas.find((x) => x.id === pastaId);
+      notify.success(p ? `"${m.nome}" foi para a pasta "${p.nome}".` : `"${m.nome}" ficou sem pasta.`);
+      onMudou();
+    } catch (e) { notify.error(e.message || 'Não foi possível mover a sessão.'); }
     finally { setOcupado(false); }
   };
   const excluir = async () => {
@@ -241,6 +402,18 @@ function LinhaSessao({ m, colors, isMobile, podeEditar, aberta, onAbrir, onUsar,
             </>
           ) : (
             <>
+              {podeEditar && !renomeando && pastas.length > 0 && (
+                // ícone de pasta compacto: o <select> nativo fica por cima, transparente (a faixa dos blocos não aperta)
+                <span title={m.pasta_id ? `Pasta: ${pastas.find((p) => p.id === m.pasta_id)?.nome || ''} · trocar` : 'Pôr numa pasta'}
+                  style={{ ...iconBtn, position: 'relative', color: m.pasta_id ? colors.primary : colors.textSecondary }}>
+                  {m.pasta_id ? <FolderOpen size={16} aria-hidden="true" /> : <Folder size={16} aria-hidden="true" />}
+                  <select value={m.pasta_id || ''} disabled={ocupado} onChange={(e) => mover(e.target.value)} aria-label={`Pasta da sessão ${m.nome}`}
+                    style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%', height: '100%', fontSize: '0.85rem' }}>
+                    <option value="">Sem pasta</option>
+                    {pastas.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+                  </select>
+                </span>
+              )}
               {podeEditar && !renomeando && (
                 <>
                   <button type="button" onClick={() => setRenomeando(true)} title="Renomear" aria-label={`Renomear ${m.nome}`} style={iconBtn}><Pencil size={16} /></button>

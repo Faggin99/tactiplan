@@ -13,7 +13,7 @@ import { useFeatureGuard } from './PlanGate';
  *  - label: texto do botão (default "Exportar")
  *  - icon: ícone do botão (default Download)
  *  - pdfLabel: texto do item de PDF (default "Exportar PDF")
- *  - extraPdfItems: [{ label, onClick }] — outros PDFs, listados depois do principal
+ *  - extraPdfItems: [{ label, onClick, icon? }] — outros PDFs (ou imagem), listados depois do principal
  */
 export function ExportMenu({
   onExportPDF, onExportExcel,
@@ -116,7 +116,7 @@ export function ExportMenu({
           {extraPdfItems.map((it) => (
             <MenuItem
               key={it.label}
-              icon={<FileText size={15} />}
+              icon={it.icon || <FileText size={15} />}
               label={it.label}
               onClick={() => run(it.onClick)}
               colors={colors} isDark={isDark}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Plus, Save, Users, List, Grid, Shirt } from 'lucide-react';
+import { Plus, Save, Users, List, Grid, Shirt, Image as ImageIcon } from 'lucide-react';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { useIsMobile } from '../../../hooks/useIsMobile';
 import { useClub } from '../../../contexts/ClubContext';
@@ -10,6 +10,7 @@ import PlayerModal from '../components/plantel/PlayerModal';
 import PlayersTable from '../components/plantel/PlayersTable';
 import GroupColumn from '../components/plantel/GroupColumn';
 import Campograma from '../components/plantel/Campograma';
+import { capturarElemento, baixarBlob } from '../../../lib/capturarElemento';
 import { generatePlantelExcel } from '../utils/pdfGenerator';
 import { downloadReport, safeFileName } from '../../../services/reportsService';
 import { ExportMenu } from '../../../components/common/ExportMenu';
@@ -192,6 +193,27 @@ export default function PlantelPage() {
     } catch (err) {
       console.error('Error generating PDF:', err);
       notify.error(err.message || 'Erro ao gerar PDF do plantel');
+    }
+  };
+
+  // Só o CAMPOGRAMA, como imagem igual à da tela (02/12/2026): fotografa o campo (PNG). Fora da aba, abre a aba antes.
+  // Desenha uma cópia do campo FORA da tela, em tamanho de monitor comum (1150 px, deitado), e fotografa essa: a imagem não
+  // depende do tamanho da janela e não fica apertada; mesmo visual, mesmo filtro de categoria e de DM.
+  const [exportandoCampo, setExportandoCampo] = useState(false);
+  const [mostrarDmCampo, setMostrarDmCampo] = useState(true);
+  const handleExportCampograma = async () => {
+    try {
+      setExportandoCampo(true);
+      await new Promise((r) => setTimeout(r, 900)); // monta a cópia, mede a largura e carrega as fotos
+      const el = document.querySelector('[data-campograma-exportar]');
+      if (!el) throw new Error('Não foi possível montar o campograma. Tente de novo.');
+      const png = await capturarElemento(el, { escala: 2, fundo: colors.background });
+      baixarBlob(png, `Campograma_${safeFileName(selectedClub?.name || 'Clube')}.png`);
+    } catch (err) {
+      console.error('Error exporting campograma:', err);
+      notify.error(err.message || 'Não foi possível gerar a imagem do campograma.');
+    } finally {
+      setExportandoCampo(false);
     }
   };
 
@@ -391,6 +413,12 @@ export default function PlantelPage() {
   return (
     <div style={pageStyle}>
       <TourGuide isOpen={tour.isOpen} onClose={tour.stop} steps={tourSteps} storageKey={tour.storageKey} />
+      {exportandoCampo && (
+        // cópia do campograma fora da tela, só para virar a imagem PNG
+        <div aria-hidden="true" style={{ position: 'fixed', left: -20000, top: 0, width: 1150, pointerEvents: 'none' }}>
+          <Campograma athletes={sortedAthletes} exportar mostrarDmInicial={mostrarDmCampo} />
+        </div>
+      )}
       {error && <div style={errorStyle}>{error}</div>}
 
       <div style={headerStyle}>
@@ -404,6 +432,7 @@ export default function PlantelPage() {
               variant="outline"
               onExportPDF={handleGeneratePDF}
               onExportExcel={() => generatePlantelExcel(athletes)}
+              extraPdfItems={[{ label: 'Só o campograma (imagem)', onClick: handleExportCampograma, icon: <ImageIcon size={15} /> }]}
             />
           </div>
           <div data-tour="new-athlete">
@@ -526,7 +555,7 @@ export default function PlantelPage() {
               )}
             </div>
             <div style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
-              <Campograma athletes={sortedAthletes} onSelect={handleEditPlayer} />
+              <Campograma athletes={sortedAthletes} onSelect={handleEditPlayer} mostrarDmInicial={mostrarDmCampo} onMostrarDm={setMostrarDmCampo} />
             </div>
           </>
         ) : (

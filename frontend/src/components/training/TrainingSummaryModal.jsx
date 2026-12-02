@@ -4,6 +4,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { newWorkbook, addSheet, saveWorkbook, addMetaSheet, formatMinutes } from '../../utils/excelTheme';
 import { ExportMenu } from '../common/ExportMenu';
 import { AnexosSessao } from './AnexosSessao';
+import { trainingService } from '../../services/trainingService';
 import { useReportPhotosExport } from '../reports/useReportPhotosExport';
 import { ReportSheetView } from '../reports/ReportSheetView';
 import { notify } from '../../lib/notify';
@@ -21,6 +22,10 @@ export function TrainingSummaryModal({ isOpen, onClose, session: day, onSalvarSe
   // "Salvar sessão" (21/11/2026): guarda o treino deste dia/período em Sessões salvas
   const [salvando, setSalvando] = useState(null); // null fechado | { nome, ocupado, msg }
   useEffect(() => { setUsarAntiga(false); setEscolha('dia'); setSalvando(null); }, [day?.id, isOpen]);
+  // pastas das sessões salvas (02/12/2026): escolher já ao salvar
+  const [pastas, setPastas] = useState([]);
+  const abrindoSalvar = !!salvando;
+  useEffect(() => { if (abrindoSalvar) trainingService.listarPastas().then(setPastas).catch(() => setPastas([])); }, [abrindoSalvar]);
 
   if (!isOpen || !day) return null;
 
@@ -44,8 +49,8 @@ export function TrainingSummaryModal({ isOpen, onClose, session: day, onSalvarSe
     if (!nome || !alvoSalvar || salvando?.ocupado) return;
     setSalvando((x) => ({ ...x, ocupado: true, msg: null }));
     try {
-      await onSalvarSessao(alvoSalvar.id, nome);
-      setSalvando({ nome: '', ocupado: false, msg: { ok: true, texto: `"${nome}" está em Sessões salvas.` } });
+      await onSalvarSessao(alvoSalvar.id, nome, salvando?.pasta || null);
+      setSalvando((x) => ({ nome: '', pasta: x?.pasta || null, ocupado: false, msg: { ok: true, texto: `"${nome}" está em Sessões salvas.` } }));
     } catch (e) {
       setSalvando((x) => ({ ...x, ocupado: false, msg: { ok: false, texto: e.message || 'Não foi possível salvar.' } }));
     }
@@ -375,6 +380,16 @@ export function TrainingSummaryModal({ isOpen, onClose, session: day, onSalvarSe
                 onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setSalvando(null); } }}
                 style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 5, padding: '0.5rem 0.6rem', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: '0.9rem', fontFamily: 'inherit', color: '#0f172a', background: '#fff' }} />
             </label>
+            {pastas.length > 0 && (
+              <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                Pasta
+                <select value={salvando.pasta || ''} onChange={(e) => setSalvando((x) => ({ ...x, pasta: e.target.value || null }))}
+                  style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 5, padding: '0.45rem 0.5rem', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: '0.88rem', fontFamily: 'inherit', color: '#0f172a', background: '#fff' }}>
+                  <option value="">Sem pasta</option>
+                  {pastas.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+                </select>
+              </label>
+            )}
             {salvando.msg && <span role="status" style={{ fontSize: '0.8rem', color: salvando.msg.ok ? '#15803d' : '#dc2626' }}>{salvando.msg.texto}</span>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
               <button type="button" onClick={() => setSalvando(null)} style={{ border: '1px solid #cbd5e1', background: '#fff', color: '#334155', borderRadius: 6, padding: '0.4rem 0.8rem', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Fechar</button>

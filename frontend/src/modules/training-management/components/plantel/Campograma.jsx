@@ -46,12 +46,15 @@ const noDm = (a) => a.status === 'injured' || String(a.group) === 'DM';
 // Transição (voltando do DM): amarelo
 const emTransicao = (a) => !noDm(a) && String(a.group) === 'Transição';
 
-export default function Campograma({ athletes, onSelect }) {
+// `exportar` (02/12): cópia fora da tela para a imagem PNG — largura fixa grande (não depende da janela) e sem a
+// legenda de cima. `mostrarDmInicial` = o mesmo filtro que estava na tela.
+export default function Campograma({ athletes, onSelect, exportar = false, mostrarDmInicial = true, onMostrarDm }) {
   const { colors, estilo, isDark } = useTheme();
   const isMobile = useIsMobile();
   const sport = useSportConfig();
   const futsal = sport?.modality === 'futsal';
-  const [mostrarDm, setMostrarDm] = useState(true);
+  const [mostrarDm, setMostrarDmLocal] = useState(mostrarDmInicial);
+  const setMostrarDm = (v) => { setMostrarDmLocal(v); onMostrarDm?.(v); };
   const lugares = futsal ? LUGAR_FUTSAL : LUGAR_F11;
   const nomes = useMemo(() => Object.fromEntries((sport?.positions || []).map((p) => [p.code, p.name])), [sport]);
 
@@ -72,7 +75,7 @@ export default function Campograma({ athletes, onSelect }) {
   const placar = estilo === 'placar';
   const linha = quadro ? colors.primary : '#ffffff';
   const linhaOp = quadro ? 0.5 : 0.75;
-  const vertical = isMobile;
+  const vertical = isMobile && !exportar;
   // Largura real do campo: estreito (tela pequena, menu aberto) = fichas compactas, para os grupos
   // do goleiro, zagueiros e volantes não se encostarem.
   const campoRef = useRef(null);
@@ -111,7 +114,7 @@ export default function Campograma({ athletes, onSelect }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', minHeight: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', fontSize: '0.82rem', color: colors.textSecondary }}>
+      {!exportar && <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', fontSize: '0.82rem', color: colors.textSecondary }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           {athletes.length} atletas · clique num atleta para abrir a ficha
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><i style={{ width: 10, height: 10, borderRadius: 3, background: '#7f1d1d' }} />DM</span>
@@ -121,9 +124,9 @@ export default function Campograma({ athletes, onSelect }) {
           <input type="checkbox" checked={mostrarDm} onChange={(e) => setMostrarDm(e.target.checked)} />
           Mostrar quem está no DM
         </label>
-      </div>
+      </div>}
 
-      <div ref={campoRef} style={{ position: 'relative', width: '100%', maxWidth: vertical ? 520 : `calc((100vh - 250px) * ${W / H})`, margin: '0 auto', aspectRatio: `${W} / ${H}`, borderRadius: quadro ? 6 : 10, overflow: 'hidden', background: fundoCampo, border: quadro ? `7px solid ${colors.border}` : placar ? `1px solid #26262b` : 'none', boxShadow: '0 12px 26px -18px rgba(0,0,0,.6)' }}>
+      <div ref={campoRef} {...(exportar ? { 'data-campograma-exportar': '' } : {})} style={{ position: 'relative', width: '100%', maxWidth: exportar ? 'none' : vertical ? 520 : `calc((100vh - 250px) * ${W / H})`, margin: '0 auto', aspectRatio: `${W} / ${H}`, borderRadius: quadro ? 6 : 10, overflow: 'hidden', background: fundoCampo, border: quadro ? `7px solid ${colors.border}` : placar ? `1px solid #26262b` : 'none', boxShadow: '0 12px 26px -18px rgba(0,0,0,.6)' }}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
           <g fill="none" stroke={placar ? colors.primary : linha} strokeOpacity={placar ? 0.55 : linhaOp} strokeWidth="0.35" strokeDasharray={quadro ? '1.6 1.2' : undefined}>
             <rect x="1.5" y="1.5" width={W - 3} height={H - 3} />
@@ -157,7 +160,7 @@ export default function Campograma({ athletes, onSelect }) {
         })}
       </div>
 
-      {semLugar.length > 0 && (
+      {!exportar && semLugar.length > 0 && (
         <div style={{ fontSize: '0.8rem', color: colors.textSecondary }}>
           <b style={{ color: colors.text }}>Sem posição no campo ({semLugar.length}):</b>{' '}
           {semLugar.map((a, i) => (
@@ -168,9 +171,9 @@ export default function Campograma({ athletes, onSelect }) {
           {' '}— cadastre a posição para aparecer no campo.
         </div>
       )}
-      <p style={{ margin: 0, fontSize: '0.75rem', color: colors.textMuted }}>
+      {!exportar && <p style={{ margin: 0, fontSize: '0.75rem', color: colors.textMuted }}>
         Zagueiros se dividem pelo lado em que preferem jogar ({LADOS_PREFERIDOS.map((l) => l.label.toLowerCase()).join(', ')}); edite o atleta para escolher.
-      </p>
+      </p>}
     </div>
   );
 }

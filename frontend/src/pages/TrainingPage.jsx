@@ -1451,7 +1451,7 @@ export function TrainingPage() {
         isOpen={showSummaryModal}
         onClose={() => setShowSummaryModal(false)}
         session={selectedSession}
-        onSalvarSessao={podeEditarTreino ? (sessionId, nome) => trainingService.salvarModelo(sessionId, nome) : null}
+        onSalvarSessao={podeEditarTreino ? (sessionId, nome, pastaId) => trainingService.salvarModelo(sessionId, nome, pastaId) : null}
       />
 
       <SessionTypeModal

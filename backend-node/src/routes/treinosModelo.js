@@ -7,6 +7,9 @@
 //   DELETE /api/treinos-modelo/:id                            (training:edit)
 //   POST   /api/treinos-modelo/:id/aplicar {session_id, substituir?}
 //          preenche o treino do período; se ele já tem atividades e substituir != true → 409 TEM_ATIVIDADES
+// PASTAS (02/12/2026, migration 075): o treinador cria e nomeia pastas para separar as sessões.
+//   GET /pastas · POST /pastas {nome} · PATCH /pastas/:id {nome} · DELETE /pastas/:id (as sessões voltam para "Sem pasta")
+//   POST / e PATCH /:id aceitam pasta_id (null = sem pasta); a lista traz pasta_id em cada sessão.
 const express = require('express');
 const { query, pool } = require('../config/database');
 const authMiddleware = require('../middleware/auth');
@@ -58,6 +61,86 @@ async function carregarSessao(client, sessionId, workspaceIds) {
 
 const vazia = (a) => !a.title_id && !a.content_id && !(Number(a.duration_minutes) > 0) && !String(a.description || '').trim();
 
+// ---------- pastas ----------
+const MAX_NOME_PASTA = 60;
+const nomePasta = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, MAX_NOME_PASTA);
+const NOME_REPETIDO = 'Já existe uma pasta com esse nome.';
+
+// pasta_id do corpo: undefined = não mexe; null/'' = sem pasta; uuid = precisa ser pasta da conta
+async function pastaDaConta(valor, workspaceId) {
+  if (valor === undefined) return { mexe: false };
+  if (valor === null || valor === '') return { mexe: true, id: null };
+  if (!UUID.test(String(valor))) return { erro: 'Pasta inválida' };
+  const r = await query('SELECT id FROM treinos_modelo_pastas WHERE id = $1 AND workspace_id = $2', [valor, workspaceId]);
+  return r.rows[0] ? { mexe: true, id: r.rows[0].id } : { erro: 'Pasta não encontrada' };
+}
+
+router.get('/pastas', async (req, res) => {
+  try {
+    if (!req.user.can('training:view')) return res.status(403).json({ error: 'Sem permissão' });
+    const ws = req.user.workspaceId;
+    if (!ws) return res.json({ data: [] });
+    const r = await query(
+      `SELECT p.id, p.nome, p.created_at, (SELECT count(*)::int FROM treinos_modelo m WHERE m.pasta_id = p.id) AS sessoes
+         FROM treinos_modelo_pastas p WHERE p.workspace_id = $1 ORDER BY lower(p.nome)`, [ws]);
+    res.json({ data: r.rows });
+  } catch (err) {
+    console.error('Pastas list error:', err);
+    res.status(500).json({ error: 'Falha ao carregar as pastas' });
+  }
+});
+
+router.post('/pastas', async (req, res) => {
+  try {
+    if (!req.user.can('training:edit')) return res.status(403).json({ error: 'Sem permissão pra editar treinos' });
+    const ws = req.user.workspaceId;
+    const nome = nomePasta(req.body?.nome);
+    if (!ws) return res.status(400).json({ error: 'Sem conta ativa' });
+    if (!nome) return res.status(400).json({ error: 'Dê um nome à pasta' });
+    if (!req.user.canWriteWorkspace(ws)) return res.status(403).json({ error: 'Sem permissão de escrita' });
+    const r = await query(
+      `INSERT INTO treinos_modelo_pastas (workspace_id, nome, created_by) VALUES ($1, $2, $3) RETURNING id, nome, created_at`,
+      [ws, nome, req.user.id || null]);
+    res.status(201).json({ ...r.rows[0], sessoes: 0 });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: NOME_REPETIDO });
+    console.error('Pasta create error:', err);
+    res.status(500).json({ error: 'Falha ao criar a pasta' });
+  }
+});
+
+router.patch('/pastas/:id', async (req, res) => {
+  try {
+    if (!req.user.can('training:edit')) return res.status(403).json({ error: 'Sem permissão pra editar treinos' });
+    if (!UUID.test(req.params.id)) return res.status(400).json({ error: 'id inválido' });
+    const nome = nomePasta(req.body?.nome);
+    if (!nome) return res.status(400).json({ error: 'Dê um nome à pasta' });
+    const r = await query(
+      'UPDATE treinos_modelo_pastas SET nome = $1 WHERE id = $2 AND workspace_id = ANY($3) RETURNING id, nome',
+      [nome, req.params.id, req.user.workspaceIds || []]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Pasta não encontrada' });
+    res.json(r.rows[0]);
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: NOME_REPETIDO });
+    console.error('Pasta rename error:', err);
+    res.status(500).json({ error: 'Falha ao renomear a pasta' });
+  }
+});
+
+router.delete('/pastas/:id', async (req, res) => {
+  try {
+    if (!req.user.can('training:edit')) return res.status(403).json({ error: 'Sem permissão pra editar treinos' });
+    if (!UUID.test(req.params.id)) return res.status(400).json({ error: 'id inválido' });
+    const r = await query('DELETE FROM treinos_modelo_pastas WHERE id = $1 AND workspace_id = ANY($2) RETURNING id',
+      [req.params.id, req.user.workspaceIds || []]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'Pasta não encontrada' });
+    res.json({ ok: true }); // as sessões dela ficam sem pasta (ON DELETE SET NULL)
+  } catch (err) {
+    console.error('Pasta delete error:', err);
+    res.status(500).json({ error: 'Falha ao excluir a pasta' });
+  }
+});
+
 // GET — modelos da conta (com as mídias de cada bloco: url, tipo image|video|application, nome), com o resumo de cada bloco (título/conteúdo/minutos) para a lista
 router.get('/', async (req, res) => {
   try {
@@ -65,7 +148,7 @@ router.get('/', async (req, res) => {
     const ws = req.user.workspaceId;
     if (!ws) return res.json({ data: [] });
     const r = await query(
-      `SELECT m.id, m.nome, m.descricao, m.blocos, m.created_at, to_char(m.origem_data, 'YYYY-MM-DD') AS origem_data, m.origem_periodo, u.name AS criado_por
+      `SELECT m.id, m.nome, m.descricao, m.blocos, m.created_at, m.pasta_id, to_char(m.origem_data, 'YYYY-MM-DD') AS origem_data, m.origem_periodo, u.name AS criado_por
          FROM treinos_modelo m LEFT JOIN users u ON u.id = m.created_by
         WHERE m.workspace_id = $1 ORDER BY COALESCE(m.origem_data, m.created_at::date) DESC, m.origem_periodo DESC NULLS LAST, m.created_at DESC`, [ws]); // pelo dia do treino (26/11)
     // nomes dos títulos e conteúdos para o resumo
@@ -90,7 +173,7 @@ router.get('/', async (req, res) => {
           midias: (b.atividade?.anexos || []).map((a) => ({ url: a.file_path, tipo: String(a.mime_type || '').split('/')[0], nome: a.title || a.file_name })),
         }));
         return {
-          id: m.id, nome: m.nome, descricao: m.descricao, criado_por: m.criado_por, created_at: m.created_at,
+          id: m.id, nome: m.nome, descricao: m.descricao, criado_por: m.criado_por, created_at: m.created_at, pasta_id: m.pasta_id || null,
           origem_data: m.origem_data || null, origem_periodo: m.origem_periodo || null, // treino de onde a sessão foi salva
           // atividades = Atividade 1–4 (ativação e treino de goleiro não entram, igual às Estatísticas)
           midias: blocos.reduce((t, b) => t + b.midias.length, 0),
@@ -148,11 +231,13 @@ router.post('/', async (req, res) => {
       }
       if (anexos.length) b.atividade.anexos = anexos;
     }
+    const pasta = await pastaDaConta(req.body?.pasta_id, s.workspace_id);
+    if (pasta.erro) return res.status(400).json({ error: pasta.erro });
     const r = await client.query(
-      `INSERT INTO treinos_modelo (workspace_id, nome, descricao, blocos, created_by, origem_session_id, origem_data, origem_periodo)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, nome`,
+      `INSERT INTO treinos_modelo (workspace_id, nome, descricao, blocos, created_by, origem_session_id, origem_data, origem_periodo, pasta_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, nome, pasta_id`,
       [s.workspace_id, nome, String(req.body?.descricao || '').trim().slice(0, 500) || null, JSON.stringify(blocos), req.user.id,
-        s.id, s.date, s.periodo || null]);
+        s.id, s.date, s.periodo || null, pasta.id || null]);
     res.status(201).json(r.rows[0]);
   } catch (err) {
     console.error('Treinos modelo save error:', err);
@@ -162,24 +247,33 @@ router.post('/', async (req, res) => {
   }
 });
 
-// PATCH — renomear (e descrição)
+// PATCH — renomear (e descrição) e/ou mover de pasta ({ pasta_id }: null = sem pasta). Cada chave só mexe se vier.
 router.patch('/:id', async (req, res) => {
   try {
     if (!req.user.can('training:edit')) return res.status(403).json({ error: 'Sem permissão pra editar treinos' });
     if (!UUID.test(req.params.id)) return res.status(400).json({ error: 'id inválido' });
-    const nome = String(req.body?.nome || '').trim().slice(0, 80);
-    if (!nome) return res.status(400).json({ error: 'Dê um nome à sessão' });
-    const temDesc = Object.prototype.hasOwnProperty.call(req.body || {}, 'descricao');
-    const desc = String(req.body?.descricao || '').trim().slice(0, 500) || null;
+    const corpo = req.body || {};
+    const tem = (k) => Object.prototype.hasOwnProperty.call(corpo, k);
+    const atual = await query('SELECT id, workspace_id FROM treinos_modelo WHERE id = $1 AND workspace_id = ANY($2)',
+      [req.params.id, req.user.workspaceIds || []]);
+    if (!atual.rows[0]) return res.status(404).json({ error: 'Sessão não encontrada' });
+    const nome = String(corpo.nome || '').trim().slice(0, 80);
+    if (tem('nome') && !nome) return res.status(400).json({ error: 'Dê um nome à sessão' });
+    const pasta = await pastaDaConta(corpo.pasta_id, atual.rows[0].workspace_id);
+    if (pasta.erro) return res.status(400).json({ error: pasta.erro });
+    if (!tem('nome') && !tem('descricao') && !pasta.mexe) return res.status(400).json({ error: 'Nada para mudar' });
+    const desc = String(corpo.descricao || '').trim().slice(0, 500) || null;
     const r = await query(
-      `UPDATE treinos_modelo SET nome = $1, descricao = CASE WHEN $4 THEN $2 ELSE descricao END
-        WHERE id = $3 AND workspace_id = ANY($5) RETURNING id, nome, descricao`,
-      [nome, desc, req.params.id, temDesc, req.user.workspaceIds || []]);
-    if (!r.rows[0]) return res.status(404).json({ error: 'Sessão não encontrada' });
+      `UPDATE treinos_modelo
+          SET nome = CASE WHEN $2 THEN $3 ELSE nome END,
+              descricao = CASE WHEN $4 THEN $5 ELSE descricao END,
+              pasta_id = CASE WHEN $6 THEN $7::uuid ELSE pasta_id END
+        WHERE id = $1 RETURNING id, nome, descricao, pasta_id`,
+      [req.params.id, tem('nome'), nome, tem('descricao'), desc, pasta.mexe, pasta.id || null]);
     res.json(r.rows[0]);
   } catch (err) {
     console.error('Treinos modelo rename error:', err);
-    res.status(500).json({ error: 'Falha ao renomear' });
+    res.status(500).json({ error: 'Falha ao salvar' });
   }
 });
 

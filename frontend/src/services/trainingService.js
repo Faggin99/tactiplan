@@ -29,12 +29,21 @@ export const trainingService = {
     const r = await api.get('/treinos-modelo');
     return r.data || [];
   },
-  async salvarModelo(sessionId, nome) {
-    return await api.post('/treinos-modelo', { session_id: sessionId, nome });
+  async salvarModelo(sessionId, nome, pastaId = null) {
+    return await api.post('/treinos-modelo', { session_id: sessionId, nome, ...(pastaId ? { pasta_id: pastaId } : {}) });
   },
   async renomearModelo(id, nome) {
     return await api.patch(`/treinos-modelo/${id}`, { nome });
   },
+  // pastas das sessões salvas (02/12/2026)
+  async listarPastas() {
+    const r = await api.get('/treinos-modelo/pastas');
+    return r?.data || [];
+  },
+  async criarPasta(nome) { return await api.post('/treinos-modelo/pastas', { nome }); },
+  async renomearPasta(id, nome) { return await api.patch(`/treinos-modelo/pastas/${id}`, { nome }); },
+  async excluirPasta(id) { return await api.delete(`/treinos-modelo/pastas/${id}`); },
+  async moverModelo(id, pastaId) { return await api.patch(`/treinos-modelo/${id}`, { pasta_id: pastaId || null }); },
   async excluirModelo(id) {
     return await api.delete(`/treinos-modelo/${id}`);
   },
