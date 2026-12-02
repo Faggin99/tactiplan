@@ -50,6 +50,7 @@ struct DiaTela: View {
     @State private var pedirNomeSessao = false
     @State private var pastasParaSalvar: [PastaSessoes] = []
     @State private var sessaoRecemSalva: String?
+    @State private var perguntarPasta = false
     @State private var nomeSessao = ""
     /// "Usar sessão salva": lista das sessões.
     @State private var usandoSessao = false
@@ -226,8 +227,8 @@ struct DiaTela: View {
             }
             .environment(\.tema, tema)
         }
-        .confirmationDialog("Guardar numa pasta?", isPresented: Binding(get: { sessaoRecemSalva != nil }, set: { if !$0 { sessaoRecemSalva = nil } }),
-                            titleVisibility: .visible) {
+        // o id fica guardado em sessaoRecemSalva; fechar o diálogo só baixa perguntarPasta (o botão ainda lê o id)
+        .confirmationDialog("Guardar numa pasta?", isPresented: $perguntarPasta, titleVisibility: .visible) {
             ForEach(pastasParaSalvar) { p in
                 Button(p.nome) {
                     if let id = sessaoRecemSalva {
@@ -473,6 +474,7 @@ struct DiaTela: View {
                 if let ps = try? await modelo.servico.api.pastas(), !ps.isEmpty {
                     pastasParaSalvar = ps
                     sessaoRecemSalva = id
+                    perguntarPasta = true
                 }
             } catch {
                 if app.controle.tratarErro(error, token: sessao.token) { return }

@@ -442,4 +442,7 @@ Spec única: `native/PARIDADE-27-11.md`. Android e iOS (Kit + telas) ganharam:
   /:id {nome} · DELETE /:id — as sessões vão para "Sem pasta"); POST /api/treinos-modelo e PATCH /:id aceitam `pasta_id`
   (PATCH agora só mexe nas chaves que vierem). Web: coluna "Pastas" (Todas · Sem pasta · pastas, criar/renomear/excluir;
   faixa rolável no celular; última pasta lembrada em localStorage `tp.sessoes.pasta`), ícone de pasta em cada sessão (select
-  transparente por cima) e campo "Pasta" ao salvar no resumo do dia. Apps: ainda não mostram pastas (ignoram `pasta_id`).
+  transparente por cima) e campo "Pasta" ao salvar no resumo do dia. Apps (02/12, mesma noite): pastas também no Android (faixa de
+  filtro + "Pastas" na barra, seletor no detalhe e no Salvar sessão) e no iOS (FlowChips + PastasFolha, "Mover para pasta" no ⋯, pergunta
+  "Guardar numa pasta?" depois de salvar). PrivacyInfo.xcprivacy completo (fotos/vídeos, outro conteúdo, ID do usuário, falhas).
+  1ª versão oficial: AAB vc12; iOS pelo Codemagic (guia /var/www/arquivos/TactiPlan-App-Store-passo-a-passo.pdf).

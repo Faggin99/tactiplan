@@ -48,9 +48,7 @@ struct CampogramaVista<Destino: View>: View {
             }
             .aspectRatio(CAMPO_LARGURA / CAMPO_ALTURA, contentMode: .fit)
             if !campo.semLugar.isEmpty {
-                Text("Sem posição no campo (\(campo.semLugar.count)): "
-                     + campo.semLugar.map { a in a.posicao.map { "\(a.nome) (\($0))" } ?? a.nome }.joined(separator: ", ")
-                     + " — cadastre a posição para aparecer no campo.")
+                Text(textoSemLugar(campo.semLugar))
                     .tipo(Tipos.corpo13).foregroundColor(c.tinta2.color)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -58,6 +56,15 @@ struct CampogramaVista<Destino: View>: View {
                 .tipo(Tipos.legenda11).foregroundColor(c.tinta3.color)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// "Sem posição no campo (2): Ana (XYZ), Bia — cadastre a posição…" (função à parte: expressão longa no Text pesa no compilador).
+    private func textoSemLugar(_ lista: [Atleta]) -> String {
+        let nomes: [String] = lista.map { a in
+            if let p = a.posicao { return "\(a.nome) (\(p))" }
+            return a.nome
+        }
+        return "Sem posição no campo (\(lista.count)): " + nomes.joined(separator: ", ") + " — cadastre a posição para aparecer no campo."
     }
 
     private func fator(_ a: AncoraCampo) -> CGFloat {
