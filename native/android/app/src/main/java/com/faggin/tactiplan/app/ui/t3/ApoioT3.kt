@@ -78,19 +78,13 @@ fun AbasInternas(abas: List<String>, sel: Int, aoMudar: (Int) -> Unit, prefixoTa
     }
 }
 
-/** Chips de escolha numa linha que rola. */
+/** Chips de escolha numa linha que rola (1.1: pílulas "tinta", como a web). */
 @Composable
 fun LinhaChips(opcoes: List<Pair<String, String>>, sel: String?, aoEscolher: (String) -> Unit, prefixoTag: String) {
-    val c = TactiPlan.cores
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         opcoes.forEach { (id, rotulo) ->
-            FilterChip(
-                selected = id == sel, onClick = { aoEscolher(id) }, label = { Text(rotulo) },
-                modifier = Modifier.heightIn(min = 40.dp).testTag("$prefixoTag:$id"),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = c.acaoSuave, selectedLabelColor = c.acaoTinta, containerColor = c.superficie, labelColor = c.tinta,
-                ),
-            )
+            com.faggin.tactiplan.app.ui.comum.PilulaFiltro(rotulo, id == sel, { aoEscolher(id) },
+                Modifier.testTag("$prefixoTag:$id"))
         }
     }
 }

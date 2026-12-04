@@ -52,10 +52,11 @@ fun estiloCorpo(tamanho: Int, peso: FontWeight = FontWeight.Normal) = TextStyle(
 data class Tipos(
     /** Título grande da tela (cabeçalho expandido, Entrar). */
     val titulo32: TextStyle = estiloTitulo(32, FontWeight.Bold),
-    val titulo24: TextStyle = estiloTitulo(24, FontWeight.Bold),
-    val titulo20: TextStyle = estiloTitulo(20, FontWeight.Bold),
+    // 1.1: peso 700 só na marca (titulo32) e no placar/valor; títulos de tela e seção em 600.
+    val titulo24: TextStyle = estiloTitulo(24, FontWeight.SemiBold),
+    val titulo20: TextStyle = estiloTitulo(20, FontWeight.SemiBold),
     /** Título do cabeçalho encolhido (17, centralizado). */
-    val cabecalho17: TextStyle = estiloTitulo(17, FontWeight.Bold),
+    val cabecalho17: TextStyle = estiloTitulo(17, FontWeight.SemiBold),
     val corpo17: TextStyle = estiloCorpo(17),
     val corpo15: TextStyle = estiloCorpo(15),
     val corpo13: TextStyle = estiloCorpo(13),
@@ -63,6 +64,12 @@ data class Tipos(
     val legenda11: TextStyle = estiloCorpo(11, FontWeight.Medium),
     /** Dinheiro e saldo em destaque: Poppins Bold, tabular. */
     val valor: TextStyle = estiloTitulo(28, FontWeight.Bold).tabular(),
+    /** 1.1: valor de indicador (22/600 tabular) — rótulo em cima, contexto embaixo. */
+    val indicador: TextStyle = estiloTitulo(22, FontWeight.SemiBold).tabular(),
+    /** 1.1: placar do resultado (22/700 tabular). */
+    val placar: TextStyle = estiloTitulo(22, FontWeight.Bold).tabular(),
+    /** 1.1: título de seção dentro do cartão (15/600). */
+    val secao15: TextStyle = estiloTitulo(15, FontWeight.SemiBold),
 )
 
 /**

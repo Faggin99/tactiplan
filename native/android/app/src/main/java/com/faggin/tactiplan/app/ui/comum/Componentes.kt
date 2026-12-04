@@ -34,7 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -55,15 +54,18 @@ import androidx.compose.ui.unit.sp
 import com.faggin.tactiplan.app.dados.iniciais
 import com.faggin.tactiplan.app.dados.textoSemConexao
 import com.faggin.tactiplan.app.design.TactiPlan
+import com.faggin.tactiplan.app.design.linhasAcessiveis
+import androidx.compose.ui.semantics.selected
 
 // Peças do layout (padrão Gestsport, identidade TactiPlan). Só cores do tema — nenhum hex solto:
 // o modo escuro e a cor do clube trocam a paleta num lugar só. Paridade: TactiPlan/Componentes (iOS).
 
-val FORMA_CARTAO = RoundedCornerShape(20.dp)
+// 1.1 ("Prancheta de bolso"): cartão de raio 14 com fio de 1 dp e SEM sombra (sombra só em folha e menu).
+val FORMA_CARTAO = RoundedCornerShape(14.dp)
 val FORMA_CAMPO = RoundedCornerShape(14.dp)
 const val ALTURA_BOTAO = 52
 
-/** Cartão: superfície, raio 20, sombra suave; toque opcional. */
+/** Cartão: superfície, raio 14, fio de borda, sem sombra; toque opcional. */
 @Composable
 fun Cartao(
     modifier: Modifier = Modifier,
@@ -75,10 +77,9 @@ fun Cartao(
     Column(
         modifier
             .fillMaxWidth()
-            .shadow(if (c.escuro) 0.dp else 6.dp, FORMA_CARTAO, ambientColor = c.sombra, spotColor = c.sombra)
             .clip(FORMA_CARTAO)
             .background(c.superficie)
-            .then(if (c.escuro) Modifier.border(1.dp, c.borda, FORMA_CARTAO) else Modifier)
+            .border(1.dp, c.borda, FORMA_CARTAO)
             .then(if (aoTocar != null) Modifier.clickable(role = Role.Button, onClick = aoTocar) else Modifier)
             .padding(preenchimento),
         content = conteudo,
@@ -230,19 +231,97 @@ fun EstadoVazio(icone: ImageVector, titulo: String, texto: String, acao: Pair<St
     }
 }
 
-/** Rótulo de seção em caixa alta (tinta2). */
+/** Título de seção (1.1: 15/600, sem caixa alta solta). */
 @Composable
 fun RotuloSecao(texto: String, modifier: Modifier = Modifier) {
-    Text(texto.uppercase(), style = TactiPlan.tipos.legenda11, fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.7.sp, color = TactiPlan.cores.tinta2, modifier = modifier.semantics { heading() })
+    Text(texto, style = TactiPlan.tipos.secao15, color = TactiPlan.cores.tinta, modifier = modifier.semantics { heading() })
 }
 
-/** Seção da lista agrupada (Mais): rótulo + UM cartão com as linhas. */
+/** Seção da lista agrupada (Mais): UM cartão com o título 15/600 dentro e as linhas. */
 @Composable
 fun ListaAgrupada(titulo: String? = null, linhas: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (titulo != null) RotuloSecao(titulo, Modifier.padding(horizontal = 4.dp))
-        Cartao(preenchimento = PaddingValues(horizontal = 16.dp, vertical = 2.dp), conteudo = linhas)
+    Cartao(preenchimento = PaddingValues(start = 16.dp, end = 16.dp, top = if (titulo != null) 12.dp else 2.dp, bottom = 2.dp)) {
+        if (titulo != null) RotuloSecao(titulo, Modifier.padding(bottom = 2.dp))
+        linhas()
+    }
+}
+
+/**
+ * Cartão de seção (1.1): título 15/600 com ícone colorido e a ação "Ver tudo ›" (alvo de 48 dp) na mesma
+ * linha; o conteúdo vem embaixo. `corIcone` = a cor que SIGNIFICA (pilar, resultado…); sem ela, a do clube.
+ */
+@Composable
+fun CartaoSecao(
+    titulo: String,
+    modifier: Modifier = Modifier,
+    icone: ImageVector? = null,
+    corIcone: Color? = null,
+    acao: Pair<String, () -> Unit>? = null,
+    preenchimento: PaddingValues = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+    conteudo: @Composable ColumnScope.() -> Unit,
+) {
+    val c = TactiPlan.cores
+    Cartao(modifier, preenchimento = preenchimento) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icone != null) {
+                Icon(icone, null, tint = corIcone ?: c.acaoTinta, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+            }
+            RotuloSecao(titulo, Modifier.weight(1f))
+            if (acao != null) {
+                Row(
+                    Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = acao.second)
+                        .padding(start = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(acao.first, style = TactiPlan.tipos.corpo13, fontWeight = FontWeight.SemiBold, color = c.acaoTinta)
+                    Icon(Icones.direita, null, tint = c.acaoTinta, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+        conteudo()
+    }
+}
+
+/**
+ * Pílula de filtro "tinta" (1.1, igual à web): selecionada = fundo escuro (tinta) e texto claro; a outra é
+ * superfície com fio. Contador opcional ao lado do rótulo. Alvo de 48 dp (a pílula visível tem 36).
+ */
+@Composable
+fun PilulaFiltro(texto: String, selecionada: Boolean, aoTocar: () -> Unit, modifier: Modifier = Modifier, contador: Int? = null) {
+    val c = TactiPlan.cores
+    val forma = RoundedCornerShape(50)
+    Box(modifier.heightIn(min = 48.dp).clickable(role = Role.Tab, onClick = aoTocar)
+        .semantics { selected = selecionada }, contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.heightIn(min = 36.dp).clip(forma).background(if (selecionada) c.tinta else c.superficie)
+                .then(if (selecionada) Modifier else Modifier.border(1.dp, c.borda, forma))
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(texto, style = TactiPlan.tipos.corpo13, fontWeight = FontWeight.SemiBold,
+                color = if (selecionada) c.superficie else c.tinta, maxLines = 1)
+            if (contador != null) {
+                Text("$contador", style = TactiPlan.tipos.legenda11.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.SemiBold,
+                    color = if (selecionada) c.superficie else c.tinta2,
+                    modifier = Modifier.padding(start = 6.dp).clip(forma)
+                        .background(if (selecionada) c.superficie.copy(alpha = 0.18f) else c.neutroFundo)
+                        .padding(horizontal = 6.dp, vertical = 1.dp))
+            }
+        }
+    }
+}
+
+/** Indicador (1.1, como o StatCard do web): rótulo em cima, valor 22/600 tabular, contexto embaixo. */
+@Composable
+fun Indicador(rotulo: String, valor: String, contexto: String?, modifier: Modifier = Modifier, extra: (@Composable () -> Unit)? = null) {
+    val c = TactiPlan.cores
+    Column(modifier.semantics(mergeDescendants = true) {}) {
+        Text(rotulo, style = TactiPlan.tipos.legenda11, color = c.tinta2, maxLines = linhasAcessiveis(1))
+        Text(valor, style = TactiPlan.tipos.indicador, color = c.tinta, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+        if (!contexto.isNullOrEmpty()) Text(contexto, style = TactiPlan.tipos.corpo13.copy(fontSize = 12.sp), color = c.tinta2,
+            maxLines = linhasAcessiveis(2), overflow = TextOverflow.Ellipsis)
+        extra?.invoke()
     }
 }
 

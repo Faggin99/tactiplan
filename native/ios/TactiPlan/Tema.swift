@@ -33,6 +33,9 @@ struct CoresTema: Equatable {
     let acao, sobreAcao, acaoTinta, acaoSuave: CorTema
     let okFundo, okTinta, avisoFundo, avisoTinta, erroFundo, erroTinta: CorTema
     let infoFundo, infoTinta, neutroFundo, neutroTinta, erro, skeleton, sombra1, sombra2: CorTema
+    /// 1.1: faixa do topo na cor do clube (marinho sem cor) e os sinais com significado.
+    let faixa, sobreFaixa, sobreFaixa2, faixaControle: CorTema
+    let sinalVerde, sinalAmbar, sinalVermelho, sinalNeutro: CorTema
 
     init(_ a: Cores, _ b: Cores) {
         func t(_ k: KeyPath<Cores, Cor>) -> CorTema { CorTema(claro: a[keyPath: k], escuro: b[keyPath: k]) }
@@ -45,6 +48,8 @@ struct CoresTema: Equatable {
         erroFundo = t(\.erroFundo); erroTinta = t(\.erroTinta); infoFundo = t(\.infoFundo); infoTinta = t(\.infoTinta)
         neutroFundo = t(\.neutroFundo); neutroTinta = t(\.neutroTinta); erro = t(\.erro)
         skeleton = t(\.skeleton); sombra1 = t(\.sombra1); sombra2 = t(\.sombra2)
+        faixa = t(\.faixa); sobreFaixa = t(\.sobreFaixa); sobreFaixa2 = t(\.sobreFaixa2); faixaControle = t(\.faixaControle)
+        sinalVerde = t(\.sinalVerde); sinalAmbar = t(\.sinalAmbar); sinalVermelho = t(\.sinalVermelho); sinalNeutro = t(\.sinalNeutro)
     }
 }
 

@@ -76,8 +76,8 @@ struct ElencoTela: View {
     @Environment(\.tema) private var tema
     @State private var parte = 0
     @State private var novo = false
-    /// 0 = Lista, 1 = Campograma.
-    @State private var vista = 0
+    /// 0 = Lista, 1 = Campograma. 1.1: abre no Campograma, como a web desde 21/11.
+    @State private var vista = 1
 
     init(sessao: Sessao, contexto: ContextoClube, servico: ServicoElenco, treino: ServicoTreino,
          aoSessaoAcabar: @escaping (Error) -> Bool) {
@@ -94,7 +94,8 @@ struct ElencoTela: View {
 
     var body: some View {
         let _ = RegistroDeFalhas.marcar("ElencoTela")
-        TelaGrande(ABA_ELENCO.rotulo, aoAtualizar: { await modelo.carregar() }) {
+        TelaGrande(ABA_ELENCO.rotulo, subtitulo: contexto.clube.map { "\($0.nome) · \(contagem(modelo.pacote.atletas.count, "atleta", "atletas"))" },
+                   aoAtualizar: { await modelo.carregar() }) {
             HStack(spacing: 4) {
                 if parte == 0 && podeExportar {
                     Button { exportarPlantel() } label: {
@@ -111,7 +112,6 @@ struct ElencoTela: View {
                     }
                     .accessibilityLabel("Novo atleta")
                 }
-                LogoClube(personalizacao: contexto.clube?.personalizacao, tamanho: 36)
             }
         } conteudo: {
             FaixasDoTopo(contexto: contexto, sessao: sessao)
@@ -132,6 +132,9 @@ struct ElencoTela: View {
                 atletas
             }
         }
+        .faixa(temFaixa) {
+            FaixaDisponibilidade(d: disponibilidade(modelo.pacote.atletas, lesoesAtivas: modelo.pacote.lesoesAtivas)) { a in fichaDo(a) }
+        }
         .task { if contexto.pode("athletes:view") { await modelo.carregar() } }
         .sheet(isPresented: $novo) {
             AtletaFolha(atleta: nil, contexto: contexto, servico: modelo.servico, categorias: modelo.pacote.categorias,
@@ -146,6 +149,12 @@ struct ElencoTela: View {
         .modifier(ApresentacaoRelatorio(exportar: exportar))
     }
 
+    /// A faixa (disponibilidade) só na parte Atletas, com o elenco carregado.
+    private var temFaixa: Bool {
+        contexto.clube != nil && parte == 0 && contexto.pode("athletes:view")
+            && modelo.estado == .pronto && !modelo.pacote.atletas.isEmpty
+    }
+
     private func exportarPlantel() {
         guard let clube = contexto.clube else { return }
         exportar.iniciar(tipo: "plantel", corpo: corpoPdfPlantel(clubeId: clube.id),
@@ -156,8 +165,8 @@ struct ElencoTela: View {
     private var atletas: some View {
         let c = tema.cores
         Picker("Ver como", selection: $vista) {
-            Text("Lista").tag(0)
             Text("Campograma").tag(1)
+            Text("Lista").tag(0)
         }
         .pickerStyle(.segmented)
         if vista == 0 {
@@ -247,22 +256,29 @@ struct ElencoTela: View {
 
     private func linha(_ a: Atleta) -> some View {
         let c = tema.cores
-        let lesao = modelo.pacote.lesoesAtivas.first { $0.atletaId == a.id }
+        let noDm = estaNoDm(a, lesoesAtivas: modelo.pacote.lesoesAtivas)
         return NavigationLink {
             fichaDo(a)
         } label: {
             HStack(spacing: 12) {
-                Text(a.camisa.map(String.init) ?? "—")
-                    .font(Tipo.corpo(15, peso: .bold))
-                    .foregroundColor(c.tinta2.color)
-                    .frame(width: 28)
-                FotoAtleta(url: a.fotoUrl, nome: a.nome, tamanho: 36)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(a.nome).font(Tipos.corpo15.comPeso(.seminegrito).font).foregroundColor(c.tinta.color).lineLimit(1)
-                    Text(detalheAtleta(a, hoje: hojeBrasilia())).tipo(Tipos.corpo13).foregroundColor(c.tinta2.color)
+                if a.fotoUrl == nil, let n = a.camisa {
+                    CamisaNumero(numero: n, tamanho: 40)
+                } else {
+                    FotoAtleta(url: a.fotoUrl, nome: a.nome, tamanho: 40)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(a.nome).font(Tipos.corpo15.comPeso(.seminegrito).font).foregroundColor(c.tinta.color).linhasAcessiveis()
+                    HStack(spacing: 8) {
+                        if let pos = rotuloPosicaoAtleta(a) { ChipPosicao(texto: pos, setor: setorDaPosicao(a.posicao)) }
+                        let resto = [idadeEm(a.nascimento, hoje: hojeBrasilia()).map { "\($0) anos" },
+                                     a.status.flatMap { $0 == "active" ? nil : ROTULO_STATUS[$0] }].compactMap { $0 }
+                        if !resto.isEmpty {
+                            Text(resto.joined(separator: " · ")).tipo(Tipos.corpo13).foregroundColor(c.tinta2.color).lineLimit(1)
+                        }
+                    }
                 }
                 Spacer(minLength: 0)
-                if lesao != nil { Pastilha(texto: "Lesão", tom: .erro) }
+                PontoSituacao(dm: noDm, transicao: !noDm && a.grupo == "Transição")
                 Seta()
             }
             .padding(.vertical, 8)
@@ -271,6 +287,7 @@ struct ElencoTela: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(noDm ? "no DM" : (a.grupo == "Transição" ? "em transição" : "disponível"))
         .accessibilityHint(podeEditar ? "Abre a ficha. Segure para mover de grupo." : "Abre a ficha")
         .contextMenu {
             if podeEditar {

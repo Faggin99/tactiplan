@@ -35,6 +35,8 @@ data class CoresTela(
     val erroFundo: Color, val erroTinta: Color, val infoFundo: Color, val infoTinta: Color,
     val neutroFundo: Color, val neutroTinta: Color, val erro: Color, val skeleton: Color,
     val sombra: Color, val escuro: Boolean,
+    val faixa: Color, val sobreFaixa: Color, val sobreFaixa2: Color, val faixaControle: Color,
+    val sinalVerde: Color, val sinalAmbar: Color, val sinalVermelho: Color, val sinalNeutro: Color,
 )
 
 fun Cores.paraTela(): CoresTela = CoresTela(
@@ -44,6 +46,8 @@ fun Cores.paraTela(): CoresTela = CoresTela(
     okFundo.cor, okTinta.cor, avisoFundo.cor, avisoTinta.cor,
     erroFundo.cor, erroTinta.cor, infoFundo.cor, infoTinta.cor,
     neutroFundo.cor, neutroTinta.cor, erro.cor, skeleton.cor, sombra2.cor, escuro,
+    faixa.cor, sobreFaixa.cor, sobreFaixa2.cor, faixaControle.cor,
+    sinalVerde.cor, sinalAmbar.cor, sinalVermelho.cor, sinalNeutro.cor,
 )
 
 val LocalCores = staticCompositionLocalOf { coresDoClube(null, false).paraTela() }
@@ -85,7 +89,7 @@ fun TactiPlanTema(
     )
     val tipografia = Typography(
         displayLarge = tipos.titulo32, displayMedium = tipos.titulo32, displaySmall = tipos.titulo24,
-        headlineLarge = tipos.titulo32, headlineMedium = tipos.titulo24, headlineSmall = tipos.titulo20,
+        headlineLarge = tipos.titulo32, headlineMedium = tipos.titulo24, headlineSmall = tipos.titulo24,
         titleLarge = tipos.titulo20, titleMedium = tipos.cabecalho17,
         titleSmall = tipos.corpo15.copy(fontWeight = FontWeight.SemiBold),
         bodyLarge = tipos.corpo17, bodyMedium = tipos.corpo15, bodySmall = tipos.corpo13,

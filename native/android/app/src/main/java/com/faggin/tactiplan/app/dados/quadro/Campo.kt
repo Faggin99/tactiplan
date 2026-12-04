@@ -18,6 +18,13 @@ object TipoCampo {
     val todos = listOf(FUTEBOL_11, FUTEBOL_7, FUTSAL)
 }
 
+/** Etiqueta do formato na miniatura da jogada (1.1): "F11" · "F7" · "Futsal". Paridade: QuadroCampo.swift. */
+fun siglaDoCampo(tipo: String?): String = when (tipo) {
+    TipoCampo.FUTEBOL_7 -> "F7"
+    TipoCampo.FUTSAL -> "Futsal"
+    else -> "F11"
+}
+
 object VistaCampo {
     const val INTEIRO = "full"
     const val METADE_ESQUERDA = "left_half"

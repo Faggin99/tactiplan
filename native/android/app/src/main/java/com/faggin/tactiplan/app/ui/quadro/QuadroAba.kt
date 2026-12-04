@@ -9,6 +9,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import com.faggin.tactiplan.app.dados.quadro.siglaDoCampo
+import com.faggin.tactiplan.app.ui.comum.Cartao
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -167,22 +175,26 @@ fun QuadroAba(amb: AmbienteClube, api: ApiQuadro) {
                     else EstadoVazio(Icones.rota, "Nenhuma jogada ainda", "Quando a comissão criar jogadas no quadro tático, elas aparecem aqui.")
                 }
                 visiveis.isEmpty() -> Cartao { EstadoVazio(Icones.alerta, "Nada encontrado", "Nenhuma jogada com \"$busca\".") }
-                else -> ListaAgrupada {
-                    visiveis.forEachIndexed { i, j ->
-                        if (i > 0) Divisoria()
-                        LinhaJogada(j, perm.editar,
-                            aoTocar = { assistindo = j },
-                            aoEditar = { escopo.launch { abrirEditor(completa(j)) } },
-                            aoDuplicar = {
-                                escopo.launch {
-                                    try {
-                                        val c = api.criar(corpoDaJogada(completa(j), nomeDaCopia(j.nome), clubeId = clubeId))
-                                        aviso = "Jogada duplicada: ${c.nome}"; versao++
-                                    } catch (e: Exception) { if (!amb.tratarErro(e)) aviso = mensagemErroQuadro(e) }
-                                }
-                            },
-                            aoRenomear = { renomeando = j },
-                            aoExcluir = { excluindo = j })
+                // 1.1: grade de 2 colunas com a miniatura grande (1º quadro) e as etiquetas
+                else -> visiveis.chunked(2).forEach { par ->
+                    Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        par.forEach { j ->
+                            CartaoJogada(j, perm.editar, Modifier.weight(1f).fillMaxHeight(),
+                                aoTocar = { assistindo = j },
+                                aoEditar = { escopo.launch { abrirEditor(completa(j)) } },
+                                aoDuplicar = {
+                                    escopo.launch {
+                                        try {
+                                            val c = api.criar(corpoDaJogada(completa(j), nomeDaCopia(j.nome), clubeId = clubeId))
+                                            aviso = "Jogada duplicada: ${c.nome}"; versao++
+                                        } catch (e: Exception) { if (!amb.tratarErro(e)) aviso = mensagemErroQuadro(e) }
+                                    }
+                                },
+                                aoRenomear = { renomeando = j },
+                                aoExcluir = { excluindo = j })
+                        }
+                        if (par.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -221,30 +233,38 @@ fun QuadroAba(amb: AmbienteClube, api: ApiQuadro) {
     }
 }
 
+/** Cartão da jogada na grade: miniatura do 1º quadro com o formato, nome, quadros e "criada em"; ⋮ com as ações. */
 @Composable
-private fun LinhaJogada(j: Jogada, editar: Boolean, aoTocar: () -> Unit, aoEditar: () -> Unit, aoDuplicar: () -> Unit, aoRenomear: () -> Unit, aoExcluir: () -> Unit) {
+private fun CartaoJogada(j: Jogada, editar: Boolean, modifier: Modifier, aoTocar: () -> Unit, aoEditar: () -> Unit, aoDuplicar: () -> Unit,
+                         aoRenomear: () -> Unit, aoExcluir: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val c = TactiPlan.cores
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = aoTocar).padding(vertical = 8.dp).testTag("quadro:jogada:${j.id}"),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        MiniaturaJogada(j)
-        Column(Modifier.weight(1f)) {
-            Text(j.nome.ifEmpty { "Sem nome" }, style = TactiPlan.tipos.corpo15, fontWeight = FontWeight.SemiBold, color = c.tinta, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(resumoJogada(j), style = TactiPlan.tipos.corpo13, color = c.tinta2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
+    Cartao(modifier.testTag("quadro:jogada:${j.id}"), aoTocar = aoTocar, preenchimento = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
         Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = "Ações da jogada ${j.nome}" }) {
-                Icon(Icones.mais, null, tint = c.tinta2)
+            MiniaturaJogada(j, Modifier.fillMaxWidth().aspectRatio(336f / 216f).clip(RoundedCornerShape(8.dp)))
+            Text(siglaDoCampo(j.tipoCampo), style = TactiPlan.tipos.legenda11, fontWeight = FontWeight.SemiBold, color = Color.White,
+                modifier = Modifier.padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp))
+        }
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                Text(j.nome.ifEmpty { "Sem nome" }, style = TactiPlan.tipos.corpo15, fontWeight = FontWeight.SemiBold, color = c.tinta,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(resumoJogada(j), style = TactiPlan.tipos.corpo13.copy(fontSize = 12.sp), color = c.tinta2, maxLines = 3,
+                    overflow = TextOverflow.Ellipsis)
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Assistir") }, onClick = { menu = false; aoTocar() })
-                if (editar) {
-                    DropdownMenuItem(text = { Text("Editar") }, onClick = { menu = false; aoEditar() })
-                    DropdownMenuItem(text = { Text("Duplicar") }, onClick = { menu = false; aoDuplicar() })
-                    DropdownMenuItem(text = { Text("Renomear") }, onClick = { menu = false; aoRenomear() })
-                    DropdownMenuItem(text = { Text("Excluir", color = c.erroTinta) }, onClick = { menu = false; aoExcluir() })
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = "Ações da jogada ${j.nome}" }) {
+                    Icon(Icones.mais, null, tint = c.tinta2)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Assistir") }, onClick = { menu = false; aoTocar() })
+                    if (editar) {
+                        DropdownMenuItem(text = { Text("Editar") }, onClick = { menu = false; aoEditar() })
+                        DropdownMenuItem(text = { Text("Duplicar") }, onClick = { menu = false; aoDuplicar() })
+                        DropdownMenuItem(text = { Text("Renomear") }, onClick = { menu = false; aoRenomear() })
+                        DropdownMenuItem(text = { Text("Excluir", color = c.erroTinta) }, onClick = { menu = false; aoExcluir() })
+                    }
                 }
             }
         }
@@ -253,11 +273,11 @@ private fun LinhaJogada(j: Jogada, editar: Boolean, aoTocar: () -> Unit, aoEdita
 
 /** Miniatura: o 1º quadro desenhado pequeno (mesmo desenho do campo, escalado). */
 @Composable
-fun MiniaturaJogada(j: Jogada) {
+fun MiniaturaJogada(j: Jogada, modifier: Modifier = Modifier.size(56.dp, 36.dp).clip(RoundedCornerShape(6.dp))) {
     val q = j.quadros.firstOrNull()
     val corA = j.bruto["team_a_color"].texto() ?: "#3b82f6"
     val corB = j.bruto["team_b_color"].texto() ?: "#ef4444"
-    Canvas(Modifier.size(56.dp, 36.dp).clip(RoundedCornerShape(6.dp))) {
+    Canvas(modifier) {
         val logW = 336f; val logH = 216f
         val cena = CenaQuadro(dimensoesCanvas(logW.toDouble(), logH.toDouble(), j.tipoCampo, j.vista), j.tipoCampo, j.vista,
             q?.elementos.orEmpty(), q?.desenhos.orEmpty(), corA = corA, corB = corB)

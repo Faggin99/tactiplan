@@ -152,10 +152,21 @@ public struct Cores: Equatable, Sendable {
     public var sombra1: Cor
     public var sombra2: Cor
     public let escuro: Bool
+    /// 1.1: FAIXA do topo (Semana/Jogos/Elenco) = a cor do clube (marinho sem cor), com o texto que passa AA.
+    public var faixa: Cor = Cor(hex: NAVY)
+    public var sobreFaixa: Cor = Cor(hex: BRANCO)
+    public var sobreFaixa2: Cor = Cor(hex: BRANCO, alfa: 0.78)
+    /// Fundo translúcido de controle sobre a faixa (setas, pílulas, placa da sigla).
+    public var faixaControle: Cor = Cor(hex: BRANCO, alfa: 0.16)
+    /// Sinais com significado: resultado (V/E/D) e situação do atleta (disponível/transição/DM).
+    public var sinalVerde: Cor = Cor(hex: "#16A34A")
+    public var sinalAmbar: Cor = Cor(hex: "#F59E0B")
+    public var sinalVermelho: Cor = Cor(hex: "#DC2626")
+    public var sinalNeutro: Cor = Cor(hex: "#94A3B8")
 }
 
 public enum Tokens {
-    public static let raioCard: Double = 20
+    public static let raioCard: Double = 14
     public static let raioCampo: Double = 14
     public static let alvoToque: Double = 44
     public static let escalaTipo: [Double] = [32, 24, 20, 17, 15, 13, 11]
@@ -170,7 +181,7 @@ func coresClaras(acao: String) -> Cores {
     let suave = Cor(hex: acao, alfa: 0.12)
     return Cores(
         tinta: Cor(hex: NAVY), tinta2: Cor(hex: "#526077"), tinta3: Cor(hex: "#94A3B8"),
-        fundo: Cor(hex: "#F2F4F7"), superficie: Cor(hex: "#FFFFFF"), borda: Cor(hex: "#E3E7ED"),
+        fundo: Cor(hex: "#F3F4F6"), superficie: Cor(hex: "#FFFFFF"), borda: Cor(hex: "#E2E8F0"),
         lime: Cor(hex: LIME),
         heroi: Cor(hex: NAVY), sobreHeroi: Cor(hex: "#FFFFFF"), sobreHeroi2: Cor(hex: "#FFFFFF", alfa: 0.72),
         heroiDivisoria: Cor(hex: "#FFFFFF", alfa: 0.14), heroiBorda: Cor(hex: "#FFFFFF", alfa: 0),
@@ -205,7 +216,29 @@ func coresEscuras(acao: String) -> Cores {
         neutroFundo: Cor(hex: "#273449"), neutroTinta: Cor(hex: "#CBD5E1"),
         erro: Cor(hex: "#F87171"), skeleton: Cor(hex: "#273449"),
         sombra1: Cor(hex: "#000000", alfa: 0.30), sombra2: Cor(hex: "#000000", alfa: 0.40),
-        escuro: true)
+        escuro: true,
+        sinalVerde: Cor(hex: "#22C55E"), sinalAmbar: Cor(hex: "#FBBF24"),
+        sinalVermelho: Cor(hex: "#F87171"), sinalNeutro: Cor(hex: "#64748B"))
+}
+
+/// Mistura `a` com `b` (t = 0 → a, 1 → b).
+func misturar(_ a: String, _ b: String, _ t: Double) -> String {
+    guard let x = parseHex(a), let y = parseHex(b) else { return a }
+    return toHex((0..<3).map { x[$0] + (y[$0] - x[$0]) * t })
+}
+
+/// A faixa do topo: a cor do clube (no escuro, puxada 30% para o fundo para não ofuscar); sem cor, o
+/// marinho da marca. O texto é o branco ou o navy que passar AA (trava de contraste). Paridade: Cores.kt.
+func comFaixa(_ c: Cores, clube: String?) -> Cores {
+    let base: String
+    if let clube { base = c.escuro ? misturar(clube, "#0B1120", 0.30) : clube } else { base = c.escuro ? "#1C2A45" : NAVY }
+    let sobre = textoSobre(base)
+    var r = c
+    r.faixa = Cor(hex: base)
+    r.sobreFaixa = Cor(hex: sobre)
+    r.sobreFaixa2 = Cor(hex: sobre, alfa: 0.78)
+    r.faixaControle = Cor(hex: sobre, alfa: sobre == BRANCO ? 0.16 : 0.10)
+    return r
 }
 
 /// A cor do clube para um modo (nil = padrão do TactiPlan). No escuro, sem cor própria do
@@ -218,9 +251,9 @@ public func corDoClube(_ p: Personalizacao?, escuro: Bool) -> String? {
 
 /// A paleta das telas com a cor do clube (ou o azul do TactiPlan) e a trava de contraste.
 public func coresDoClube(_ p: Personalizacao?, escuro: Bool) -> Cores {
-    if escuro { return coresEscuras(acao: corDoClube(p, escuro: true) ?? ACAO_PADRAO_ESCURO) }
+    if escuro { return comFaixa(coresEscuras(acao: corDoClube(p, escuro: true) ?? ACAO_PADRAO_ESCURO), clube: corDoClube(p, escuro: true)) }
     let acao = corDoClube(p, escuro: false) ?? ACAO_PADRAO
-    var c = coresClaras(acao: acao)
+    var c = comFaixa(coresClaras(acao: acao), clube: corDoClube(p, escuro: false))
     // Cor quase igual ao fundo (ex.: branco): o botão sumiria — preenche com a versão legível.
     if contraste(acao, c.superficie.hex) < 1.5 {
         c.acao = c.acaoTinta

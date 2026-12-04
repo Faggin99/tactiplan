@@ -18,6 +18,10 @@ final class JogosModelo: ObservableObject {
     @Published private(set) var pendencias = 0
     @Published var aviso: String?
     @Published var alerta: String?
+    /// 1.1: o próximo jogo em detalhe (horário/local/apresentação) e quantas seções da análise têm algo —
+    /// rotas que o app já usa (GET do dia do jogo e GET da análise); melhor esforço.
+    @Published private(set) var diaProximo: DiaDoJogo?
+    @Published private(set) var analiseProximo: Int?
 
     let servico: ServicoJogo
     let fila: FilaJogos
@@ -47,12 +51,22 @@ final class JogosModelo: ObservableObject {
             jogos = l
             campeonatos = await c
             estado = .pronto
+            await carregarProximo()
         } catch is CancellationError {
             return
         } catch {
             if aoSessaoAcabar(error) { return }
             if jogos.isEmpty { estado = .erro(mensagemDeErro(error)) } else { aviso = mensagemDeErro(error) }
         }
+    }
+
+    func carregarProximo() async {
+        guard let id = lista.proximo?.sessaoId else { diaProximo = nil; analiseProximo = nil; return }
+        let d = try? await servico.api.dia(id)
+        let a = try? await servico.api.analise(id)
+        guard lista.proximo?.sessaoId == id else { return }
+        diaProximo = d
+        analiseProximo = a.map { secoesPreenchidas($0) }
     }
 
     func enviarPendencias() async {
@@ -94,37 +108,8 @@ struct JogosTela: View {
     }
 
     var body: some View {
-        TelaGrande(ABA_JOGOS.rotulo, aoAtualizar: { await modelo.carregar() }) {
-            HStack(spacing: 4) {
-                if contexto.clube != nil && contexto.pode("stats:view") {
-                    NavigationLink {
-                        EstatisticasTela(sessao: sessao, contexto: contexto, api: app.apiEstatisticas(sessao, contexto),
-                                         treino: app.servicoTreino(sessao, contexto), jogos: true,
-                                         aoSessaoAcabar: { [token = sessao.token] e in app.controle.tratarErro(e, token: token) })
-                    } label: {
-                        Image(systemName: "chart.bar.xaxis").font(.system(size: 18, weight: .semibold))
-                            .frame(width: ALVO_TOQUE, height: ALVO_TOQUE)
-                    }
-                    .accessibilityLabel("Estatísticas dos jogos")
-                }
-                if podeExportar {
-                    Button { exportarJogos() } label: {
-                        Image(systemName: "doc.richtext").font(.system(size: 18, weight: .semibold))
-                            .frame(width: ALVO_TOQUE, height: ALVO_TOQUE)
-                    }
-                    .accessibilityLabel("Exportar jogos do período em PDF")
-                    .disabled(exportar.ocupado)
-                }
-                if podeCriar {
-                    Button { novoJogo = true } label: {
-                        Image(systemName: "plus").font(.system(size: 18, weight: .semibold))
-                            .frame(width: ALVO_TOQUE, height: ALVO_TOQUE)
-                    }
-                    .accessibilityLabel("Novo jogo")
-                }
-                LogoClube(personalizacao: contexto.clube?.personalizacao, tamanho: 36)
-            }
-        } conteudo: {
+        TelaGrande(ABA_JOGOS.rotulo, subtitulo: contexto.clube.map { "\($0.nome) · \(modelo.periodo.rotulo)" },
+                   aoAtualizar: { await modelo.carregar() }) {
             FaixasDoTopo(contexto: contexto, sessao: sessao)
             if contexto.clube == nil {
                 Cartao { EstadoVazio(icone: "sportscourt", titulo: "Nenhum clube ainda",
@@ -139,10 +124,12 @@ struct JogosTela: View {
                                  : "\(modelo.pendencias) jogos com alterações para enviar",
                              tom: .aviso)
                 }
+                acoes
                 filtros
                 conteudo
             }
         }
+        .faixa(temFaixa) { faixaCampanha }
         .task { await modelo.carregar() }
         .onAppear { if modelo.estado == .pronto { Task { await modelo.carregar(silencioso: true) } } }
         .onChange(of: rede.online) { on in if on { Task { await modelo.carregar(silencioso: true) } } }
@@ -169,6 +156,67 @@ struct JogosTela: View {
         .modifier(ApresentacaoRelatorio(exportar: exportar))
     }
 
+    private var temFaixa: Bool {
+        guard contexto.clube != nil, contexto.pode("games:view") else { return false }
+        if case .erro = modelo.estado { return false }
+        return true
+    }
+
+    /// Faixa da campanha com o "Próximo jogo" subindo sobre ela.
+    private var faixaCampanha: some View {
+        let l = modelo.lista
+        let carregando = modelo.estado == .carregando && modelo.jogos.isEmpty
+        var sobre: AnyView?
+        if let p = l.proximo {
+            sobre = AnyView(CartaoProximoJogo(
+                jogo: p, clube: contexto.clube, dia: modelo.diaProximo, campeonato: modelo.nomeCampeonato(p.campeonatoId),
+                hoje: modelo.hoje, analise: modelo.analiseProximo,
+                abrir: { abrirJogo(p.sessaoId) },
+                convocacao: (contexto.conta.somenteLeitura ?? false) ? nil : { exportarConvocacao(p) },
+                exportando: exportar.ocupado))
+        }
+        return FaixaCampanha(campanha: carregando ? nil : campanha(l.passados), carregando: carregando, sobre: sobre)
+    }
+
+    private func abrirJogo(_ id: String) {
+        abrir = id
+        abrirAtivo = true
+    }
+
+    private func exportarConvocacao(_ j: JogoDaLista) {
+        if modelo.pendencias > 0 { modelo.aviso = MSG_ENVIE_ANTES; return }
+        exportar.iniciar(tipo: "convocacao", corpo: corpoConvocacao(j.sessaoId),
+                         nome: nomePdfConvocacao(adversario: j.adversario, data: j.data), usuarioId: sessao.me.usuario.id)
+    }
+
+    /// Ações com NOME (pílulas): Estatísticas · Exportar · Novo jogo.
+    private var acoes: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if contexto.pode("stats:view") {
+                    NavigationLink {
+                        EstatisticasTela(sessao: sessao, contexto: contexto, api: app.apiEstatisticas(sessao, contexto),
+                                         treino: app.servicoTreino(sessao, contexto), jogos: true,
+                                         aoSessaoAcabar: { [token = sessao.token] e in app.controle.tratarErro(e, token: token) })
+                    } label: { PilulaAcao(rotulo: "Estatísticas", icone: "chart.bar.xaxis") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Estatísticas dos jogos")
+                }
+                if podeExportar {
+                    Button { exportarJogos() } label: { PilulaAcao(rotulo: "Exportar", icone: "square.and.arrow.up", ocupado: exportar.ocupado) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Exportar jogos do período em PDF")
+                        .disabled(exportar.ocupado)
+                }
+                if podeCriar {
+                    Button { novoJogo = true } label: { PilulaAcao(rotulo: "Novo jogo", icone: "plus") }
+                        .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
     private func destino(_ id: String) -> some View {
         JogoTela(sessaoId: id, sessao: sessao, contexto: contexto,
                  servico: app.servicoJogo(sessao, contexto), treino: app.servicoTreino(sessao, contexto),
@@ -189,33 +237,19 @@ struct JogosTela: View {
     // MARK: filtros
 
     private var filtros: some View {
-        let c = tema.cores
-        return ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(PeriodoJogos.allCases) { p in
-                    let on = modelo.periodo == p
-                    Button(p.rotulo) { modelo.periodo = p }
-                        .font(Tipos.corpo13.comPeso(.seminegrito).font)
-                        .padding(.horizontal, 14).frame(minHeight: 36)
-                        .foregroundColor(on ? c.sobreAcao.color : c.tinta.color)
-                        .background(Capsule().fill(on ? c.acao.color : c.superficie.color))
-                        .overlay(Capsule().stroke(on ? Color.clear : c.borda.color, lineWidth: 1))
-                        .accessibilityAddTraits(on ? .isSelected : [])
+                    PilulaFiltro(texto: p.rotulo, selecionada: modelo.periodo == p) { modelo.periodo = p }
                 }
                 if !modelo.campeonatos.isEmpty {
                     Menu {
                         Button("Todos os campeonatos") { modelo.campeonatoId = nil }
                         ForEach(modelo.campeonatos) { cp in Button(cp.rotulo) { modelo.campeonatoId = cp.id } }
                     } label: {
-                        HStack(spacing: 4) {
-                            Text(modelo.nomeCampeonato(modelo.campeonatoId) ?? "Todos os campeonatos").lineLimit(1)
-                            Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
-                        }
-                        .font(Tipos.corpo13.comPeso(.seminegrito).font)
-                        .padding(.horizontal, 14).frame(minHeight: 36)
-                        .foregroundColor(modelo.campeonatoId == nil ? c.tinta.color : c.sobreAcao.color)
-                        .background(Capsule().fill(modelo.campeonatoId == nil ? c.superficie.color : c.acao.color))
-                        .overlay(Capsule().stroke(c.borda.color, lineWidth: modelo.campeonatoId == nil ? 1 : 0))
+                        PilulaFiltro(texto: (modelo.nomeCampeonato(modelo.campeonatoId) ?? "Todos os campeonatos") + " ▾",
+                                     selecionada: modelo.campeonatoId != nil) {}
+                            .allowsHitTesting(false)
                     }
                     .accessibilityLabel("Campeonato: \(modelo.nomeCampeonato(modelo.campeonatoId) ?? "todos")")
                 }
@@ -246,75 +280,29 @@ struct JogosTela: View {
                                 acao: podeCriar ? ("Novo jogo", { novoJogo = true }) : nil)
                 }
             } else {
-                if let p = l.proximo {
-                    NavigationLink { destino(p.sessaoId) } label: { HeroiProximoJogo(jogo: p, hoje: modelo.hoje,
-                                                                                    campeonato: modelo.nomeCampeonato(p.campeonatoId)) }
-                        .buttonStyle(.plain)
-                }
-                kpis(l)
                 if !l.proximos.isEmpty {
-                    RotuloSecao("Próximos").padding(.horizontal, 4).padding(.top, 4)
-                    Cartao(preenchimento: PREENCHIMENTO_LISTA) {
+                    CartaoSecao("Próximos", icone: "calendar", preenchimento: EdgeInsets(top: 12, leading: 14, bottom: 4, trailing: 14)) {
                         ForEach(Array(l.proximos.enumerated()), id: \.element.id) { i, j in
                             if i > 0 { Divisoria() }
                             NavigationLink { destino(j.sessaoId) } label: { linhaProximo(j) }.buttonStyle(.plain)
                         }
                     }
                 }
-                RotuloSecao("Resultados").padding(.horizontal, 4).padding(.top, 4)
                 if l.passados.isEmpty {
                     Cartao { Text("Nenhum jogo realizado no período.").tipo(Tipos.corpo15).foregroundColor(tema.cores.tinta2.color) }
                 } else {
-                    Cartao(preenchimento: PREENCHIMENTO_LISTA) {
+                    CartaoSecao("Resultados", icone: "trophy", preenchimento: EdgeInsets(top: 12, leading: 14, bottom: 4, trailing: 14)) {
                         ForEach(Array(l.passados.enumerated()), id: \.element.id) { i, j in
                             if i > 0 { Divisoria() }
-                            NavigationLink { destino(j.sessaoId) } label: { linhaResultado(j) }.buttonStyle(.plain)
+                            NavigationLink { destino(j.sessaoId) } label: {
+                                LinhaResultadoPlacar(jogo: j, clube: contexto.clube, campeonato: modelo.nomeCampeonato(j.campeonatoId))
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
             }
         }
-    }
-
-    private func kpis(_ l: ListaDeJogos) -> some View {
-        let c = tema.cores
-        return HStack(spacing: 8) {
-            kpi("Vitórias", l.vitorias, c.okTinta.color)
-            kpi("Empates", l.empates, c.tinta.color)
-            kpi("Derrotas", l.derrotas, c.erroTinta.color)
-        }
-    }
-
-    private func kpi(_ rotulo: String, _ n: Int, _ cor: Color) -> some View {
-        Cartao(preenchimento: EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)) {
-            Text(rotulo).tipo(Tipos.legenda11).foregroundColor(tema.cores.tinta2.color)
-            Text("\(n)").font(Tipos.valor.comTamanho(24).font).foregroundColor(cor)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(rotulo): \(n)")
-    }
-
-    private func linhaResultado(_ j: JogoDaLista) -> some View {
-        let c = tema.cores
-        let r = resultadoDo(feitos: j.golsFeitos, sofridos: j.golsSofridos)
-        let clube = contexto.clube?.nome ?? "Nós"
-        return HStack(spacing: 12) {
-            SeloResultado(resultado: r)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(placarDaLinha(j, clube: clube)).font(Tipos.corpo15.comPeso(.seminegrito).font)
-                    .foregroundColor(c.tinta.color).linhasAcessiveis(2)
-                Text(detalheDaLinha(j, campeonato: modelo.nomeCampeonato(j.campeonatoId)))
-                    .tipo(Tipos.corpo13).foregroundColor(c.tinta2.color).linhasAcessiveis(2)
-            }
-            Spacer(minLength: 0)
-            Seta()
-        }
-        .padding(.vertical, 10)
-        .frame(minHeight: 62)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(rotuloResultado(r)). \(placarDaLinha(j, clube: clube)). \(detalheDaLinha(j, campeonato: modelo.nomeCampeonato(j.campeonatoId)))")
-        .accessibilityAddTraits(.isButton)
     }
 
     private func linhaProximo(_ j: JogoDaLista) -> some View {
@@ -342,25 +330,6 @@ struct JogosTela: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-    }
-}
-
-/// Herói do próximo jogo: "Próximo · sábado, 24/10", "em 3 dias", "vs Rival FC", local/campeonato/rodada.
-struct HeroiProximoJogo: View {
-    let jogo: JogoDaLista
-    let hoje: String
-    let campeonato: String?
-
-    var body: some View {
-        var partes: [String] = []
-        if let l = rotuloLocal(jogo.local) { partes.append(l) }
-        if let c = campeonato, !c.isEmpty { partes.append(c) }
-        if let r = jogo.rodada, !r.isEmpty { partes.append("Rodada \(r)") }
-        partes.append("Escalação, eventos e convocação")
-        return CartaoHeroi(rotulo: "Próximo · \(rotuloDiaMinusculo(jogo.data))", selo: emQuantosDias(jogo.data, hoje: hoje),
-                           valor: "vs \((jogo.adversario ?? "").isEmpty ? "Adversário" : jogo.adversario!)",
-                           frase: partes.joined(separator: " · "))
-            .accessibilityHint("Abre o jogo")
     }
 }
 

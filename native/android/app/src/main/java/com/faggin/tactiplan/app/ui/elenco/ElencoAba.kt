@@ -144,7 +144,7 @@ fun ElencoAba(amb: AmbienteClube, t3: ServicosT3) {
     var versao by remember { mutableIntStateOf(0) }
     var aviso by remember { mutableStateOf<String?>(null) }
     var exportando by remember { mutableStateOf(false) }
-    var verCampo by rememberSaveable { mutableStateOf(false) }
+    var verCampo by rememberSaveable { mutableStateOf(true) }
     val escopo = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -177,7 +177,13 @@ fun ElencoAba(amb: AmbienteClube, t3: ServicosT3) {
 
     val podeEditar = ctx.podeEditar("athletes:edit")
     val podePdf = aba == 0 && ctx.pode("athletes:view") && ctx.conta.somenteLeitura != true && clubeId != null
-    TelaRaiz("Elenco", acoes = {
+    val disp = remember(atletas.toList(), lesoesAtivas) { com.faggin.tactiplan.app.dados.elenco.disponibilidade(atletas, lesoesAtivas) }
+    val mostrarFaixa = aba == 0 && clubeId != null && ctx.pode("athletes:view") && !carregando && erro == null && atletas.isNotEmpty()
+    TelaRaiz("Elenco",
+        subtitulo = if (clubeId != null) "${ctx.nome} · ${atletas.size} ${if (atletas.size == 1) "atleta" else "atletas"}" else null,
+        comFaixa = clubeId != null,
+        cabecalho = if (!mostrarFaixa) null else ({ FaixaDisponibilidade(disp) { id -> tela = TelaElenco.Ficha(id) } }),
+        acoes = {
         if (podePdf) IconButton(onClick = {
             if (exportando) return@IconButton
             exportando = true
@@ -211,7 +217,7 @@ fun ElencoAba(amb: AmbienteClube, t3: ServicosT3) {
         }
         Carregavel(carregando, erro, { versao++ }) {
             // Lista | Campograma (web: aba Campograma do Plantel)
-            LinhaChips(listOf("lista" to "Lista", "campo" to "Campograma"), if (verCampo) "campo" else "lista",
+            LinhaChips(listOf("campo" to "Campograma", "lista" to "Lista"), if (verCampo) "campo" else "lista",
                 { verCampo = it == "campo" }, "elenco:vista")
             if (verCampo) CampogramaVista(montarCampograma(atletas, ctx.clube?.modalidade)) { id -> tela = TelaElenco.Ficha(id) }
             else ListaAtletas(amb, t3, atletas, lesoesAtivas, categorias, podeEditar,
@@ -290,7 +296,7 @@ private fun ListaAtletas(
             }
             if (aberto) s.atletas.forEach { a ->
                 HorizontalDivider(color = c.borda)
-                LinhaAtleta(amb, a, detalheDoAtleta(a, hoje), podeEditar, abrir = { abrir(a) }, mover = { g ->
+                LinhaAtleta(amb, a, detalheDoAtleta(a, hoje), podeEditar, dm = com.faggin.tactiplan.app.dados.elenco.estaNoDm(a, lesoes), abrir = { abrir(a) }, mover = { g ->
                     escopo.launch {
                         try {
                             t3.elenco.moverGrupo(listOf(a.id), g)
@@ -311,28 +317,42 @@ private fun FotoAtleta(amb: AmbienteClube, a: Atleta, tamanho: androidx.compose.
         Image(img, contentDescription = "Foto de ${a.nome}", contentScale = ContentScale.Crop,
             modifier = Modifier.size(tamanho).clip(CircleShape))
     } else if (a.camisa != null) {
-        val c = TactiPlan.cores
-        Box(Modifier.size(tamanho).clip(CircleShape).background(c.acaoSuave), contentAlignment = Alignment.Center) {
-            Text("${a.camisa}", color = c.acaoTinta, fontWeight = FontWeight.Bold, style = TactiPlan.tipos.corpo15)
-        }
+        CamisaNumero(a.camisa, tamanho)
     } else AvatarIniciais(a.nome, tamanho)
 }
 
 @Composable
-private fun LinhaAtleta(amb: AmbienteClube, a: Atleta, detalhe: String, podeEditar: Boolean, abrir: () -> Unit, mover: (String?) -> Unit) {
+private fun LinhaAtleta(amb: AmbienteClube, a: Atleta, detalhe: String, podeEditar: Boolean, abrir: () -> Unit, mover: (String?) -> Unit,
+                        dm: Boolean = false) {
     val c = TactiPlan.cores
     var menu by remember { mutableStateOf(false) }
+    val hoje = hojeBrasilia()
+    val pos = com.faggin.tactiplan.app.dados.elenco.posicaoComLado(a.posicao, a.lado)
+    val idade = com.faggin.tactiplan.app.dados.elenco.idadeEm(a.nascimento, hoje)
+    val transicao = !dm && a.grupo == "Transição"
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = abrir).padding(vertical = 6.dp)
-            .testTag("elenco:atleta:${a.id}"),
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button, onClick = abrir).padding(vertical = 8.dp)
+            .testTag("elenco:atleta:${a.id}")
+            .semantics(mergeDescendants = true) {
+                contentDescription = listOfNotNull(a.camisa?.let { "camisa $it" }, a.nome, detalhe.ifEmpty { null },
+                    if (dm) "no DM" else if (transicao) "em transição" else "disponível").joinToString(", ")
+            },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         FotoAtleta(amb, a, 40.dp)
         Column(Modifier.weight(1f)) {
-            Text(listOfNotNull(a.camisa?.toString(), a.nome).joinToString(" "), style = TactiPlan.tipos.corpo15,
-                fontWeight = FontWeight.SemiBold, color = c.tinta, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (detalhe.isNotEmpty()) Text(detalhe, style = TactiPlan.tipos.corpo13, color = c.tinta2)
+            Text(a.nome, style = TactiPlan.tipos.corpo15, fontWeight = FontWeight.SemiBold, color = c.tinta,
+                maxLines = com.faggin.tactiplan.app.design.linhasAcessiveis(1), overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                if (pos != null) ChipPosicao(pos, com.faggin.tactiplan.app.dados.elenco.setorDaPosicao(a.posicao))
+                val resto = listOfNotNull(idade?.let { "$it anos" },
+                    com.faggin.tactiplan.app.dados.elenco.rotuloStatus(a.status).takeIf { a.status != null && a.status != "active" })
+                    .joinToString(" · ")
+                if (resto.isNotEmpty()) Text(resto, style = TactiPlan.tipos.corpo13, color = c.tinta2, maxLines = 1,
+                    modifier = Modifier.padding(start = if (pos != null) 8.dp else 0.dp))
+            }
         }
+        PontoSituacao(dm, transicao)
         if (podeEditar) Box {
             IconButton(onClick = { menu = true }, modifier = Modifier.testTag("elenco:mover:${a.id}")) {
                 Icon(Icones.trocar, contentDescription = "Mover ${a.nome} para outro grupo", tint = c.tinta2)

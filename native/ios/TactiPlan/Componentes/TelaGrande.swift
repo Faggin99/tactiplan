@@ -34,6 +34,9 @@ struct TelaGrande<Acessorio: View, Conteudo: View>: View {
     // fica no heap e a pilha guarda só um ponteiro.
     private let acessorio: AnyView
     private let conteudo: AnyView
+    /// 1.1: topo na cor do CLUBE (faixa) e o cabeçalho de largura total logo abaixo do título.
+    var comFaixa = false
+    private var cabecalho: AnyView?
 
     @Environment(\.tema) private var tema
     @Environment(\.toqueNaAba) private var toque
@@ -48,6 +51,15 @@ struct TelaGrande<Acessorio: View, Conteudo: View>: View {
         self.aoAtualizar = aoAtualizar
         self.acessorio = AnyView(acessorio())
         self.conteudo = AnyView(conteudo())
+    }
+
+    /// 1.1: o topo da aba na cor do clube (título, contexto e ações sobre a faixa) com um cabeçalho de
+    /// largura total (quadro da semana, campanha, disponibilidade) antes do conteúdo.
+    func faixa<Cabecalho: View>(_ ligada: Bool, @ViewBuilder cabecalho: () -> Cabecalho) -> TelaGrande {
+        var t = self
+        t.comFaixa = ligada
+        t.cabecalho = ligada ? AnyView(cabecalho()) : nil
+        return t
     }
 
     var body: some View {
@@ -72,19 +84,21 @@ struct TelaGrande<Acessorio: View, Conteudo: View>: View {
 
     private var raiz: some View {
         let c = tema.cores
+        let tinta = comFaixa ? c.sobreFaixa.color : c.tinta.color
+        let tinta2 = comFaixa ? c.sobreFaixa2.color : c.tinta2.color
         return ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .center, spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(titulo)
-                                .font(Tipos.titulo32.comTamanho(28).font)
-                                .foregroundColor(c.tinta.color)
+                                .font(Tipos.titulo24.font)
+                                .foregroundColor(tinta)
                                 .linhasAcessiveis()
                                 .minimumScaleFactor(0.8)
                                 .accessibilityAddTraits(.isHeader)
                             if let subtitulo, !subtitulo.isEmpty {
-                                Text(subtitulo).tipo(Tipos.corpo13).foregroundColor(c.tinta2.color).linhasAcessiveis()
+                                Text(subtitulo).tipo(Tipos.corpo13).foregroundColor(tinta2).linhasAcessiveis()
                             }
                         }
                         .background(GeometryReader { g in
@@ -92,12 +106,21 @@ struct TelaGrande<Acessorio: View, Conteudo: View>: View {
                         })
                         Spacer(minLength: 0)
                         acessorio
+                            .foregroundColor(comFaixa ? c.sobreFaixa.color : c.acaoTinta.color)
+                            .tint(comFaixa ? c.sobreFaixa.color : c.acaoTinta.color)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, comFaixa ? 4 : 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(comFaixa ? c.faixa.color : Color.clear)
                     .id(TOPO)
-                    conteudo
+                    if let cabecalho { cabecalho }
+                    VStack(alignment: .leading, spacing: 12) { conteudo }
+                        .padding(.horizontal, 16)
+                        .padding(.top, cabecalho == nil ? 0 : 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -115,12 +138,12 @@ struct TelaGrande<Acessorio: View, Conteudo: View>: View {
             if recolhido {
                 Text(titulo)
                     .font(Tipos.cabecalho17.font)
-                    .foregroundColor(c.tinta.color)
+                    .foregroundColor(tinta)
                     .lineLimit(1)
                     .padding(.horizontal, 56)
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Rectangle().fill(.regularMaterial).ignoresSafeArea(edges: .top))
-                    .overlay(alignment: .bottom) { Rectangle().fill(c.borda.color).frame(height: 1) }
+                    .background(barraRecolhida.ignoresSafeArea(edges: .top))
+                    .overlay(alignment: .bottom) { Rectangle().fill(c.borda.color).frame(height: comFaixa ? 0 : 1) }
                     .accessibilityHidden(true)
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -128,6 +151,16 @@ struct TelaGrande<Acessorio: View, Conteudo: View>: View {
         }
         .modifier(PuxarAtualizar(aoAtualizar: aoAtualizar))
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// Barra do título recolhido: material translúcido; com faixa, a cor do clube (o título é claro/escuro dela).
+    @ViewBuilder
+    private var barraRecolhida: some View {
+        if comFaixa {
+            Rectangle().fill(tema.cores.faixa.color)
+        } else {
+            Rectangle().fill(.regularMaterial)
+        }
     }
 }
 
@@ -199,7 +232,6 @@ struct CartaoHeroi: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(forma.fill(c.heroi.color))
         .overlay(forma.stroke(c.heroiBorda.color, lineWidth: 1))
-        .shadow(color: c.sombra2.color, radius: 9, x: 0, y: 6)
         .accessibilityElement(children: .combine)
     }
 }

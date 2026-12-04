@@ -123,6 +123,7 @@ import com.faggin.tactiplan.app.ui.casca.AmbienteClube
 import com.faggin.tactiplan.app.ui.casca.FaixasDoTopo
 import com.faggin.tactiplan.app.ui.comum.Botao
 import com.faggin.tactiplan.app.ui.comum.Cartao
+import com.faggin.tactiplan.app.ui.comum.CartaoSecao
 import com.faggin.tactiplan.app.ui.comum.CartaoHeroi
 import com.faggin.tactiplan.app.ui.comum.EstadoVazio
 import com.faggin.tactiplan.app.ui.comum.FaixaTom
@@ -220,6 +221,7 @@ fun SemanaAba(amb: AmbienteClube, treino: ServicoTreino) {
             exportarSemana = clubeId?.let { id -> { exportar("semana", corpoRelatorioSemana(semana, id), nomePdfDaSemana(semana, ctx.nome)) } },
             abrirArquivos = if (clubeId != null && ctx.pode("training:view")) ({ tela = TelaSemana.Arquivos }) else null,
             nArquivos = nArquivos,
+            abrirJogo = amb.jogo?.let { { id: String, data: String -> tela = TelaSemana.Jogo(id, data) } },
         )
         TelaSemana.Arquivos -> {
             BackHandler { tela = TelaSemana.Lista; recarregar() }
@@ -286,54 +288,55 @@ fun SemanaTela(
     exportarSemana: (() -> Unit)?,
     abrirArquivos: (() -> Unit)? = null,
     nArquivos: Int = 0,
+    abrirJogo: ((String, String) -> Unit)? = null,
 ) {
     val ctx = amb.contexto
-    val c = TactiPlan.cores
     val hoje = hojeBrasilia()
     val podeExportar = exportarSemana != null && ctx.pode("stats:view") && ctx.conta.somenteLeitura != true
+    val temClube = ctx.clube != null
+    val colunas = remember(dias) { com.faggin.tactiplan.app.dados.treino.quadroDaSemana(dias) }
+    val indicadores = remember(dias) { com.faggin.tactiplan.app.dados.treino.indicadoresDaSemana(dias) }
     PullToRefreshBox(isRefreshing = atualizando, onRefresh = atualizar, modifier = Modifier.fillMaxSize()) {
         val abrirStats = com.faggin.tactiplan.app.ui.t3.LocalAbrirEstatisticas.current
-        TelaRaiz("Semana", acoes = {
-            if (abrirStats != null) IconButton(onClick = { abrirStats(true) }, modifier = Modifier.testTag("semana:estatisticas")) {
-                Icon(Icones.grafico, contentDescription = "Estatísticas de treino")
-            }
-            if (abrirArquivos != null) IconButton(onClick = abrirArquivos, modifier = Modifier.testTag("semana:arquivos")) {
-                androidx.compose.material3.BadgedBox(badge = { if (nArquivos > 0) androidx.compose.material3.Badge { Text("$nArquivos") } }) {
-                    Icon(Icones.clipe, contentDescription = if (nArquivos > 0) "Arquivos da semana: $nArquivos" else "Arquivos da semana")
-                }
-            }
-            if (podeExportar) {
-                IconButton(onClick = { exportarSemana?.invoke() }, enabled = !exportando, modifier = Modifier.testTag(TAG_EXPORTAR_SEMANA)) {
-                    if (exportando) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.acaoTinta)
-                    else Icon(Icones.documento, contentDescription = "Exportar a semana em PDF")
-                }
-            }
-        }) {
+        TelaRaiz(
+            "Semana",
+            subtitulo = if (temClube) ctx.nome else null,
+            comFaixa = temClube,
+            cabecalho = if (!temClube) null else ({
+                FaixaSemana(
+                    amb, semana, colunas, indicadores.takeIf { !carregando && erro == null }, hoje, carregando,
+                    foraDeHoje = !semana.contem(hoje), mudarSemana = mudarSemana, irParaHoje = irParaHoje,
+                    abrirDia = { data -> dias.firstOrNull { it.data == data }?.let(abrirDia) },
+                )
+            }),
+        ) {
             FaixasDoTopo(amb)
             if (semRede) FaixaTom("Sem conexão — mostrando a semana que já estava carregada.", Tom.AVISO, Icones.nuvemSemRede)
             aviso?.let { FaixaTom(it, Tom.AVISO) }
-            SeletorSemana(semana, foraDeHoje = !semana.contem(hoje), mudarSemana, irParaHoje)
+            // ações com nome (antes: 3 ícones soltos na barra)
+            val acoes = buildList {
+                if (abrirStats != null) add(AcaoNomeada("Estatísticas", Icones.grafico, "Estatísticas de treino", "semana:estatisticas") { abrirStats(true) })
+                if (abrirArquivos != null) add(AcaoNomeada("Arquivos", Icones.clipe,
+                    if (nArquivos > 0) "Arquivos da semana: $nArquivos" else "Arquivos da semana", "semana:arquivos", contador = nArquivos, aoTocar = abrirArquivos))
+                if (podeExportar) add(AcaoNomeada("Exportar", Icones.documento, "Exportar a semana em PDF", TAG_EXPORTAR_SEMANA,
+                    ocupado = exportando) { exportarSemana?.invoke() })
+            }
+            if (temClube) AcoesComNome(acoes)
             when {
-                ctx.clube == null -> EstadoVazio(Icones.calendario, "Nenhum clube nesta conta", "Quando um clube for cadastrado, a semana de treinos aparece aqui.")
+                !temClube -> EstadoVazio(Icones.calendario, "Nenhum clube nesta conta", "Quando um clube for cadastrado, a semana de treinos aparece aqui.")
                 carregando -> Esqueleto()
                 erro != null -> EstadoVazio(Icones.nuvem, TITULO_ERRO_SEMANA, erro, "Tentar de novo" to atualizar)
                 else -> {
                     dias.firstOrNull { it.data == hoje }?.let { d ->
-                        val r = resumoDoDiaInteiro(d)
-                        CartaoHeroi(
-                            rotulo = "Hoje · ${rotuloDiaMinusculo(d.data)}",
-                            valor = if (r.minutos > 0) "${r.minutos} min" else r.tipo.rotulo,
-                            frase = fraseDoHeroi(r) + (seloPeriodos(d)?.let { sl -> "\n" + (divisaoMinutos(d)?.let { "$sl · $it" } ?: sl) } ?: ""), selo = r.tipo.rotulo,
-                            modifier = Modifier.clickable(role = Role.Button) { abrirDia(d) }.testTag("semana:hoje"),
-                            rodape = tema?.frase?.let { f -> { Text(f, style = TactiPlan.tipos.corpo13, color = c.sobreHeroi2) } },
-                        )
+                        CartaoHoje(amb, d, tema, abrirDia = { abrirDia(d) },
+                            abrirJogo = abrirJogo?.let { f -> { id: String -> f(id, d.data) } })
                     }
                     if (dias.none { it.data == hoje }) tema?.frase?.let { FaixaTom(it, Tom.INFO) }
-                    RotuloSecao("Dias")
-                    Cartao(preenchimento = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                    CartaoSecao("Programação", icone = Icones.calendario,
+                        preenchimento = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
                         dias.forEachIndexed { i, d ->
-                            LinhaDia(amb, d, hoje = d.data == hoje) { abrirDia(d) }
-                            if (i < dias.lastIndex) androidx.compose.material3.HorizontalDivider(color = c.borda)
+                            if (i > 0) androidx.compose.material3.HorizontalDivider(color = TactiPlan.cores.borda)
+                            LinhaDiaProgramacao(amb, d, hoje = d.data == hoje) { abrirDia(d) }
                         }
                     }
                 }
@@ -343,97 +346,11 @@ fun SemanaTela(
 }
 
 @Composable
-private fun SeletorSemana(semana: SemanaISO, foraDeHoje: Boolean, mudar: (Int) -> Unit, hoje: () -> Unit) {
-    val c = TactiPlan.cores
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.clip(RoundedCornerShape(50)).background(c.superficie).heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = { mudar(-1) }, modifier = Modifier.testTag("semana:anterior")) {
-                Icon(Icones.esquerda, contentDescription = "Semana anterior", tint = c.acaoTinta)
-            }
-            Text(rotuloPeriodo(semana), style = TactiPlan.tipos.corpo15, fontWeight = FontWeight.SemiBold, color = c.tinta,
-                modifier = Modifier.semantics { contentDescription = "Semana de ${rotuloPeriodo(semana)}" }.testTag("semana:periodo"))
-            IconButton(onClick = { mudar(1) }, modifier = Modifier.testTag("semana:proxima")) {
-                Icon(Icones.direita, contentDescription = "Próxima semana", tint = c.acaoTinta)
-            }
-        }
-        if (foraDeHoje) TextButton(onClick = hoje, modifier = Modifier.heightIn(min = 48.dp).testTag("semana:hoje-botao")) {
-            Text("Hoje", color = c.acaoTinta, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@Composable
 private fun Esqueleto() {
     val c = TactiPlan.cores
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.semantics { contentDescription = "Carregando a semana" }) {
-        Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(20.dp)).background(c.skeleton))
+        Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(14.dp)).background(c.skeleton))
         repeat(4) { Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(14.dp)).background(c.skeleton)) }
-    }
-}
-
-@Composable
-private fun LinhaDia(amb: AmbienteClube, d: Dia, hoje: Boolean, aoTocar: () -> Unit) {
-    val c = TactiPlan.cores
-    val r = resumoDoDiaInteiro(d)
-    val selo = seloPeriodos(d)
-    val (sigla, num) = siglaEDia(d.data)
-    val titulo = com.faggin.tactiplan.app.dados.treino.tituloDaLinhaDoDia(d)
-    val detalhe = detalheDaLinha(r)
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button, onClick = aoTocar)
-            .padding(vertical = 8.dp).testTag(TAG_DIA + d.data)
-            .semantics(mergeDescendants = true) {
-                contentDescription = "${rotuloDiaCurto(d.data)}${if (hoje) ", hoje" else ""}. $titulo. " +
-                    (selo?.let { sl -> divisaoMinutos(d)?.let { "$sl: $it minutos. " } ?: "$sl. " } ?: "") + detalhe +
-                    if (r.anexos > 0) ". ${r.anexos} anexos" else ""
-            },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.width(44.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(sigla, style = TactiPlan.tipos.legenda11, fontWeight = FontWeight.SemiBold, color = if (hoje) c.acaoTinta else c.tinta2)
-            Text(num, style = TactiPlan.tipos.cabecalho17, color = if (hoje) c.acaoTinta else c.tinta)
-        }
-        Column(Modifier.weight(1f).padding(start = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                when (r.tipo) {
-                    TipoDia.JOGO -> Icon(Icones.trofeu, null, Modifier.size(16.dp).padding(end = 2.dp), tint = c.avisoTinta)
-                    TipoDia.DESCANSO -> Icon(Icones.lua, null, Modifier.size(16.dp).padding(end = 2.dp), tint = c.tinta2)
-                    TipoDia.AVALIACAO -> Icon(Icones.prancheta, null, Modifier.size(16.dp).padding(end = 2.dp), tint = c.acaoTinta)
-                    else -> if (r.avaliacao != null) Icon(Icones.prancheta, null, Modifier.size(16.dp).padding(end = 2.dp), tint = c.acaoTinta)
-                }
-                Text(titulo, style = TactiPlan.tipos.corpo15, fontWeight = FontWeight.SemiBold, color = c.tinta,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (selo != null) Box(Modifier.padding(start = 6.dp).testTag("dia:selo-periodos")) { Pastilha(selo, Tom.NEUTRO) }
-            }
-            // jogo: os dois escudos (mandante primeiro) e o horário, como na Programação do web
-            d.listaPeriodos.firstOrNull { it.tipo == TipoDia.JOGO }?.let { j ->
-                Box(Modifier.padding(top = 4.dp)) { EscudosDoJogo(amb, j, tamanho = 24.dp) }
-            }
-            if (r.minutosPorPilar.isNotEmpty()) BarraPilares(r.minutosPorPilar)
-            if (detalhe.isNotEmpty() || r.anexos > 0) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(detalhe, style = TactiPlan.tipos.corpo13, color = c.tinta2)
-                    if (r.anexos > 0) {
-                        Icon(Icones.clipe, null, Modifier.padding(start = 6.dp).size(13.dp), tint = c.tinta2)
-                        Text("${r.anexos}", style = TactiPlan.tipos.corpo13, color = c.tinta2)
-                    }
-                }
-            }
-        }
-        Icon(Icones.direita, null, Modifier.size(18.dp), tint = c.tinta3)
-    }
-}
-
-@Composable
-private fun BarraPilares(partes: List<Pair<String, Int>>) {
-    val total = partes.sumOf { maxOf(it.second, 1) }.coerceAtLeast(1)
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(5.dp).clip(RoundedCornerShape(3.dp))) {
-        partes.forEach { (p, m) ->
-            Box(Modifier.weight(maxOf(m, 1).toFloat() / total).fillMaxSize().background(corDoPilar(p)))
-        }
     }
 }
 

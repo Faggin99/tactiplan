@@ -9,7 +9,8 @@ let PREENCHIMENTO_LISTA = EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 1
 let ALTURA_BOTAO: CGFloat = 52
 let ALVO_TOQUE: CGFloat = 44
 
-/// Cartão: superfície, raio 20, sem borda, duas sombras suaves. Toque opcional.
+/// Cartão (1.1, "Prancheta de bolso"): superfície, raio 14, fio de 1 pt, SEM sombra (sombra só em folha
+/// e menu). Toque opcional.
 struct Cartao<Conteudo: View>: View {
     var aoTocar: (() -> Void)?
     var preenchimento: EdgeInsets
@@ -33,9 +34,8 @@ struct Cartao<Conteudo: View>: View {
             .padding(preenchimento)
             .foregroundColor(c.tinta.color)
             .background(forma.fill(c.superficie.color))
+            .overlay(forma.stroke(c.borda.color, lineWidth: 1))
             .contentShape(forma)
-            .shadow(color: c.sombra2.color, radius: 9, x: 0, y: 6)
-            .shadow(color: c.sombra1.color, radius: 1.5, x: 0, y: 1)
         if let aoTocar {
             Button(action: aoTocar) { corpo }.buttonStyle(.plain)
         } else {
@@ -205,18 +205,127 @@ struct Seta: View {
     }
 }
 
-/// Rótulo de seção em caixa alta ("CLUBE", "CONTA").
+/// Título de seção (1.1: 15/600, sem caixa alta solta).
 struct RotuloSecao: View {
     let texto: String
     @Environment(\.tema) private var tema
     init(_ texto: String) { self.texto = texto }
 
     var body: some View {
-        Text(texto.uppercased())
-            .font(Tipos.legenda11.comPeso(.seminegrito).font)
-            .tracking(CGFloat(Tipos.legenda11.tamanho * 0.06))
-            .foregroundColor(tema.cores.tinta2.color)
+        Text(texto)
+            .font(Tipos.secao15.font)
+            .foregroundColor(tema.cores.tinta.color)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Cartão de seção (1.1): título 15/600 com ícone colorido e a ação "Ver tudo ›" (alvo de 44 pt) na mesma
+/// linha; o conteúdo vem embaixo. `corIcone` = a cor que SIGNIFICA (pilar, resultado…); sem ela, a do clube.
+struct CartaoSecao<Conteudo: View>: View {
+    let titulo: String
+    var icone: String?
+    var corIcone: Color?
+    var acao: (rotulo: String, aoTocar: () -> Void)?
+    var preenchimento: EdgeInsets
+    private let conteudo: AnyView // AnyView: ver TelaGrande (pilha no build de produção)
+    @Environment(\.tema) private var tema
+
+    init(_ titulo: String, icone: String? = nil, corIcone: Color? = nil,
+         acao: (rotulo: String, aoTocar: () -> Void)? = nil,
+         preenchimento: EdgeInsets = EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16),
+         @ViewBuilder conteudo: () -> Conteudo) {
+        self.titulo = titulo
+        self.icone = icone
+        self.corIcone = corIcone
+        self.acao = acao
+        self.preenchimento = preenchimento
+        self.conteudo = AnyView(conteudo())
+    }
+
+    var body: some View {
+        let c = tema.cores
+        Cartao(preenchimento: preenchimento) {
+            HStack(spacing: 8) {
+                if let icone {
+                    Image(systemName: icone)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(corIcone ?? c.acaoTinta.color)
+                        .accessibilityHidden(true)
+                }
+                RotuloSecao(titulo)
+                Spacer(minLength: 8)
+                if let acao {
+                    Button(action: acao.aoTocar) {
+                        HStack(spacing: 2) {
+                            Text(acao.rotulo).font(Tipos.corpo13.comPeso(.seminegrito).font)
+                            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundColor(c.acaoTinta.color)
+                        .frame(minHeight: ALVO_TOQUE)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(minHeight: 32)
+            conteudo
+        }
+    }
+}
+
+/// Pílula de filtro "tinta" (1.1, igual à web): selecionada = fundo escuro (tinta) e texto claro; a outra
+/// é superfície com fio. Contador opcional. Alvo de 44 pt (a pílula visível tem 36).
+struct PilulaFiltro: View {
+    let texto: String
+    let selecionada: Bool
+    var contador: Int?
+    let acao: () -> Void
+    @Environment(\.tema) private var tema
+
+    var body: some View {
+        let c = tema.cores
+        Button(action: acao) {
+            HStack(spacing: 6) {
+                Text(texto).lineLimit(1)
+                if let contador {
+                    Text("\(contador)")
+                        .font(Tipos.legenda11.comPeso(.seminegrito).tabulares().font)
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(Capsule().fill(selecionada ? c.superficie.color.opacity(0.18) : c.neutroFundo.color))
+                }
+            }
+            .font(Tipos.corpo13.comPeso(.seminegrito).font)
+            .foregroundColor(selecionada ? c.superficie.color : c.tinta.color)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .background(Capsule().fill(selecionada ? c.tinta.color : c.superficie.color))
+            .overlay(Capsule().stroke(selecionada ? Color.clear : c.borda.color, lineWidth: 1))
+            .frame(minHeight: ALVO_TOQUE)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selecionada ? .isSelected : [])
+    }
+}
+
+/// Indicador (1.1, como o StatCard do web): rótulo em cima, valor 22/600 tabular, contexto embaixo.
+struct Indicador: View {
+    let rotulo: String
+    let valor: String
+    var contexto: String?
+    @Environment(\.tema) private var tema
+
+    var body: some View {
+        let c = tema.cores
+        VStack(alignment: .leading, spacing: 2) {
+            Text(rotulo).tipo(Tipos.legenda11).foregroundColor(c.tinta2.color).linhasAcessiveis()
+            Text(valor).font(Tipos.indicador.font).foregroundColor(c.tinta.color).valorQueCabe()
+            if let contexto, !contexto.isEmpty {
+                Text(contexto).font(Tipos.corpo13.comTamanho(12).font).foregroundColor(c.tinta2.color).linhasAcessiveis(2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
@@ -140,6 +141,9 @@ class TelasT3Test {
     @Test fun `Elenco - grupos em acordeao, DM com resumo, mover e novo atleta com nome formatado`() {
         abrir(TODAS)
         regra.onNodeWithTag("aba:elenco").performClick()
+        // 1.1: o Elenco abre no Campograma (como a web); a Lista é a 2ª
+        esperar("elenco:vista:lista")
+        regra.onNodeWithTag("elenco:vista:lista").performSemanticsAction(SemanticsActions.OnClick)
         esperar("elenco:atleta:a1")
         assertTrue(regra.onAllNodesWithTag("elenco:grupo:DM").fetchSemanticsNodes().isNotEmpty())
         assertTrue(regra.onAllNodesWithText("Kauã: lesão muscular · volta ~30/10").fetchSemanticsNodes().isNotEmpty())
@@ -163,7 +167,7 @@ class TelasT3Test {
     @Test fun `Staff - dono ve limite, membro, pendente e reenvia`() {
         abrir(TODAS)
         regra.onNodeWithTag("aba:elenco").performClick()
-        regra.onNodeWithTag("elenco:aba:1").performClick()
+        regra.onNodeWithTag("elenco:aba:1").performSemanticsAction(SemanticsActions.OnClick)
         esperar("staff:membro:m1")
         assertTrue(regra.onAllNodesWithText("Responsável + 5 convidados · 2 em uso, contando convites pendentes").fetchSemanticsNodes().isNotEmpty())
         regra.onNodeWithTag("staff:reenviar:m2").performSemanticsAction(SemanticsActions.OnClick)
@@ -173,7 +177,7 @@ class TelasT3Test {
     @Test fun `Estatisticas - atalho da Semana abre o Treino com os cards`() {
         abrir(TODAS)
         esperar("semana:estatisticas")
-        regra.onNodeWithTag("semana:estatisticas").performClick()
+        regra.onNodeWithTag("semana:estatisticas").performSemanticsAction(SemanticsActions.OnClick)
         regra.waitUntil(5_000) { regra.onAllNodesWithText("Tempo total").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(regra.onAllNodesWithText("10h").fetchSemanticsNodes().isNotEmpty())
         assertTrue(falsas.chamadas.any { it.startsWith("stats-treino:") })

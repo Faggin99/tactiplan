@@ -60,7 +60,7 @@ struct LogoClube: View {
     }
 }
 
-/// Uma seção da lista agrupada: rótulo em caixa alta + UM cartão com as linhas
+/// Uma seção da lista agrupada (1.1): UM cartão com o título 15/600 dentro e as linhas
 /// (quem chama põe `Divisoria()` entre elas).
 struct ListaAgrupada<Linhas: View>: View {
     let titulo: String?
@@ -73,9 +73,9 @@ struct ListaAgrupada<Linhas: View>: View {
 
     var body: some View {
         let _ = RegistroDeFalhas.marcar("ListaAgrupada")
-        VStack(alignment: .leading, spacing: 6) {
-            if let titulo { RotuloSecao(titulo).padding(.horizontal, 4) }
-            Cartao(preenchimento: PREENCHIMENTO_LISTA) { linhas }
+        Cartao(preenchimento: EdgeInsets(top: titulo == nil ? 2 : 12, leading: 16, bottom: 2, trailing: 16)) {
+            if let titulo { RotuloSecao(titulo).padding(.bottom, 2) }
+            linhas
         }
     }
 }

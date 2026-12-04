@@ -1,5 +1,12 @@
 package com.faggin.tactiplan.app.ui.jogos
 
+import com.faggin.tactiplan.app.dados.jogo.DiaDoJogo
+import com.faggin.tactiplan.app.dados.jogo.campanha
+import com.faggin.tactiplan.app.dados.jogo.secoesPreenchidas
+import com.faggin.tactiplan.app.dados.jogo.corpoConvocacao
+import com.faggin.tactiplan.app.dados.jogo.nomePdfConvocacao
+import com.faggin.tactiplan.app.dados.jogo.MSG_ENVIE_ANTES
+import com.faggin.tactiplan.app.ui.comum.CartaoSecao
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -183,59 +190,88 @@ fun ListaJogosTela(amb: AmbienteClube, treino: ServicoTreino, api: ApiJogo, vers
         }
     }
 
+    // Próximo jogo: horário/local/apresentação (GET do dia do jogo) e quantas seções da análise já têm algo
+    // (GET da análise) — rotas que o app já usa; melhor esforço.
+    val proximoId = lista?.proximo?.sessaoId
+    var diaProximo by remember { mutableStateOf<DiaDoJogo?>(null) }
+    var analiseProximo by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(proximoId, versao, versaoExterna) {
+        diaProximo = null; analiseProximo = null
+        if (proximoId == null) return@LaunchedEffect
+        diaProximo = runCatching { api.dia(proximoId) }.getOrNull()
+        analiseProximo = runCatching { secoesPreenchidas(api.analise(proximoId)) }.getOrNull()
+    }
+    val camp = remember(lista) { lista?.let { campanha(it.passados) } }
+
+    fun convocacao(j: JogoDaLista) {
+        if (exportando) return
+        if (pendentes > 0) { aviso = MSG_ENVIE_ANTES; return }
+        exportando = true
+        aviso = null
+        escopo.launch {
+            val r = gerarECompartilhar(context, treino.api, "convocacao", corpoConvocacao(j.sessaoId),
+                nomePdfConvocacao(j.adversario, j.data), amb.tratarErro)
+            if (r is InicioExportar.Erro) aviso = r.mensagem
+            exportando = false
+        }
+    }
+
     PullToRefreshBox(isRefreshing = carregando && jogos != null, onRefresh = { versao++ }, modifier = Modifier.fillMaxSize()) {
         val abrirStats = com.faggin.tactiplan.app.ui.t3.LocalAbrirEstatisticas.current
-        TelaRaiz("Jogos", acoes = {
-            if (abrirStats != null) IconButton(onClick = { abrirStats(false) }, modifier = Modifier.testTag("jogos:estatisticas")) {
-                Icon(Icones.grafico, contentDescription = "Estatísticas de jogos")
-            }
-            if (podeExportar && clubeId != null) {
-                IconButton(onClick = ::exportar, enabled = !exportando, modifier = Modifier.testTag("jogos:exportar")) {
-                    if (exportando) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.acaoTinta)
-                    else Icon(Icones.compartilhar, contentDescription = "Exportar jogos do período em PDF")
-                }
-            }
-            if (podeCriar && clubeId != null) {
-                IconButton(onClick = { novo = true }, modifier = Modifier.testTag(TAG_NOVO_JOGO)) {
-                    Icon(Icones.adicionar, contentDescription = "Novo jogo")
-                }
-            }
-        }) {
+        val temClube = clubeId != null
+        TelaRaiz(
+            "Jogos",
+            subtitulo = if (temClube) "${ctx.nome} · ${periodo.rotulo}" else null,
+            comFaixa = temClube,
+            cabecalho = if (!temClube || (jogos == null && erro != null)) null else ({
+                val p = lista?.proximo
+                FaixaCampanha(camp, carregando = jogos == null, sobre = p?.let { pj -> {
+                    CartaoProximoJogo(amb, pj, diaProximo, nomeCamp(pj.campeonatoId), hoje, analiseProximo,
+                        abrir = { abrir(pj.sessaoId) },
+                        convocacao = if (ctx.conta.somenteLeitura != true) ({ convocacao(pj) }) else null,
+                        exportando = exportando)
+                } })
+            }),
+        ) {
             FaixasDoTopo(amb)
             if (semRedeAgora) FaixaTom("Sem conexão — mostrando os jogos que já estavam carregados.", Tom.AVISO, Icones.nuvemSemRede)
             if (pendentes > 0) FaixaTom(if (pendentes == 1) "1 jogo com alterações para enviar" else "$pendentes jogos com alterações para enviar",
                 Tom.AVISO, Icones.nuvemSemRede)
             aviso?.let { FaixaTom(it, Tom.AVISO) }
+            if (temClube) {
+                val acoes = buildList {
+                    if (abrirStats != null) add(com.faggin.tactiplan.app.ui.semana.AcaoNomeada("Estatísticas", Icones.grafico,
+                        "Estatísticas de jogos", "jogos:estatisticas") { abrirStats(false) })
+                    if (podeExportar) add(com.faggin.tactiplan.app.ui.semana.AcaoNomeada("Exportar", Icones.compartilhar,
+                        "Exportar jogos do período em PDF", "jogos:exportar", ocupado = exportando) { exportar() })
+                    if (podeCriar) add(com.faggin.tactiplan.app.ui.semana.AcaoNomeada("Novo jogo", Icones.adicionar, "Novo jogo", TAG_NOVO_JOGO) { novo = true })
+                }
+                com.faggin.tactiplan.app.ui.semana.AcoesComNome(acoes)
+            }
             Filtros(periodo, { periodo = it }, campeonatos, campeonatoId, { campeonatoId = it })
             when {
                 clubeId == null -> EstadoVazio(Icones.trofeu, "Nenhum clube nesta conta", "Quando um clube for cadastrado, os jogos aparecem aqui.")
                 jogos == null && erro != null -> EstadoVazio(Icones.nuvem, "Não foi possível carregar os jogos", erro!!, "Tentar de novo" to { versao++ })
-                jogos == null -> Esqueleto()
+                jogos == null -> EsqueletoJogos()
                 lista != null -> {
-                    lista.proximo?.let { p -> HeroiProximo(p, nomeCamp(p.campeonatoId), hoje) { abrir(p.sessaoId) } }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Kpi("Vitórias", lista.vitorias, c.okTinta, Modifier.weight(1f))
-                        Kpi("Empates", lista.empates, c.tinta, Modifier.weight(1f))
-                        Kpi("Derrotas", lista.derrotas, c.erroTinta, Modifier.weight(1f))
-                    }
                     if (lista.proximos.isNotEmpty()) {
-                        RotuloSecao("Próximos")
-                        Cartao(preenchimento = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                        CartaoSecao("Próximos", icone = Icones.calendario,
+                            preenchimento = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
                             lista.proximos.forEachIndexed { i, j ->
-                                LinhaJogo(j, ctx.nome, nomeCamp(j.campeonatoId), futuro = true) { abrir(j.sessaoId) }
-                                if (i < lista.proximos.lastIndex) HorizontalDivider(color = c.borda)
+                                if (i > 0) HorizontalDivider(color = c.borda)
+                                LinhaProximo(amb, j, nomeCamp(j.campeonatoId)) { abrir(j.sessaoId) }
                             }
                         }
                     }
-                    RotuloSecao("Resultados")
                     if (lista.passados.isEmpty()) {
                         EstadoVazio(Icones.trofeu, "Nenhum jogo no período",
-                            if (podeCriar) "Toque em + para criar um jogo, ou marque um dia da semana como jogo." else "Os jogos do período aparecem aqui.")
+                            if (podeCriar) "Toque em Novo jogo para criar um, ou marque um dia da semana como jogo." else "Os jogos do período aparecem aqui.")
                     } else {
-                        Cartao(preenchimento = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                        CartaoSecao("Resultados", icone = Icones.trofeu,
+                            preenchimento = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
                             lista.passados.forEachIndexed { i, j ->
-                                LinhaJogo(j, ctx.nome, nomeCamp(j.campeonatoId), futuro = false) { abrir(j.sessaoId) }
-                                if (i < lista.passados.lastIndex) HorizontalDivider(color = c.borda)
+                                if (i > 0) HorizontalDivider(color = c.borda)
+                                LinhaResultado(amb, j, nomeCamp(j.campeonatoId)) { abrir(j.sessaoId) }
                             }
                         }
                     }
@@ -274,84 +310,23 @@ fun ListaJogosTela(amb: AmbienteClube, treino: ServicoTreino, api: ApiJogo, vers
 @Composable
 private fun Filtros(periodo: PeriodoJogos, mudar: (PeriodoJogos) -> Unit, campeonatos: List<Campeonato>, campId: String?, mudarCamp: (String?) -> Unit) {
     val c = TactiPlan.cores
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         PeriodoJogos.entries.forEach { p ->
-            FilterChip(selected = p == periodo, onClick = { mudar(p) }, label = { Text(p.rotulo) },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = c.acaoSuave, selectedLabelColor = c.acaoTinta),
-                modifier = Modifier.testTag("jogos:periodo:${p.name}"))
+            com.faggin.tactiplan.app.ui.comum.PilulaFiltro(p.rotulo, p == periodo, { mudar(p) }, Modifier.testTag("jogos:periodo:${p.name}"))
         }
-    }
-    if (campeonatos.isNotEmpty()) {
-        var aberto by remember { mutableStateOf(false) }
-        Box {
-            OutlinedButton(onClick = { aberto = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("jogos:campeonato")) {
-                Text(campeonatos.firstOrNull { it.id == campId }?.rotulo ?: "Todos os campeonatos", color = c.tinta,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(Icones.baixo, null, Modifier.padding(start = 6.dp).size(16.dp), tint = c.tinta2)
-            }
-            DropdownMenu(expanded = aberto, onDismissRequest = { aberto = false }) {
-                DropdownMenuItem(text = { Text("Todos os campeonatos") }, onClick = { mudarCamp(null); aberto = false })
-                campeonatos.forEach { k -> DropdownMenuItem(text = { Text(k.rotulo) }, onClick = { mudarCamp(k.id); aberto = false }) }
+        if (campeonatos.isNotEmpty()) {
+            var aberto by remember { mutableStateOf(false) }
+            Box {
+                com.faggin.tactiplan.app.ui.comum.PilulaFiltro(
+                    (campeonatos.firstOrNull { it.id == campId }?.nome ?: "Todos os campeonatos") + " ▾", campId != null,
+                    { aberto = true }, Modifier.testTag("jogos:campeonato"))
+                DropdownMenu(expanded = aberto, onDismissRequest = { aberto = false }) {
+                    DropdownMenuItem(text = { Text("Todos os campeonatos") }, onClick = { mudarCamp(null); aberto = false })
+                    campeonatos.forEach { k -> DropdownMenuItem(text = { Text(k.rotulo) }, onClick = { mudarCamp(k.id); aberto = false }) }
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun HeroiProximo(j: JogoDaLista, campeonato: String?, hoje: String, abrir: () -> Unit) {
-    val c = TactiPlan.cores
-    val partes = listOfNotNull(rotuloLocal(j.local), campeonato, j.rodada?.takeIf { it.isNotEmpty() }?.let { "Rodada $it" })
-    CartaoHeroi(
-        rotulo = "Próximo · ${rotuloDiaMinusculo(j.data)}",
-        valor = "vs ${j.adversario?.takeIf { it.isNotBlank() } ?: "Adversário"}",
-        frase = partes.joinToString(" · ").ifEmpty { null },
-        selo = emQuantosDias(j.data, hoje),
-        modifier = Modifier.clickable(role = Role.Button, onClick = abrir).testTag("jogos:proximo"),
-        rodape = { Text("Escalação, eventos e convocação · toque para abrir", style = TactiPlan.tipos.corpo13, color = c.sobreHeroi2) },
-    )
-}
-
-@Composable
-private fun Kpi(rotulo: String, valor: Int, cor: androidx.compose.ui.graphics.Color, modifier: Modifier) {
-    Cartao(modifier.semantics(mergeDescendants = true) {}, preenchimento = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
-        Text(rotulo, style = TactiPlan.tipos.legenda11, color = TactiPlan.cores.tinta2)
-        Text("$valor", style = TactiPlan.tipos.titulo24, color = cor)
-    }
-}
-
-@Composable
-private fun LinhaJogo(j: JogoDaLista, clube: String, campeonato: String?, futuro: Boolean, aoTocar: () -> Unit) {
-    val c = TactiPlan.cores
-    val r = resultadoDo(j.golsFeitos, j.golsSofridos)
-    val titulo = if (futuro) "vs ${j.adversario?.takeIf { it.isNotBlank() } ?: "Adversário"}" else placarDaLinha(j, clube)
-    val detalhe = detalheDaLinhaJogo(j, campeonato)
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 62.dp).clickable(role = Role.Button, onClick = aoTocar).padding(vertical = 8.dp)
-            .testTag(TAG_JOGO + j.sessaoId)
-            .semantics(mergeDescendants = true) {
-                contentDescription = (if (futuro) "" else "${rotuloResultado(r)}. ") + "$titulo. $detalhe"
-            },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (futuro) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.acaoSuave), contentAlignment = Alignment.Center) {
-                Icon(Icones.trofeu, null, tint = c.acaoTinta, modifier = Modifier.size(18.dp))
-            }
-        } else SeloResultado(r)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(titulo, style = TactiPlan.tipos.corpo15, fontWeight = FontWeight.SemiBold, color = c.tinta, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detalhe, style = TactiPlan.tipos.corpo13, color = c.tinta2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(Icones.direita, null, Modifier.size(18.dp), tint = c.tinta3)
-    }
-}
-
-@Composable
-private fun Esqueleto() {
-    val c = TactiPlan.cores
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.semantics { contentDescription = "Carregando os jogos" }) {
-        Box(Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(20.dp)).background(c.skeleton))
-        repeat(4) { Box(Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(14.dp)).background(c.skeleton)) }
     }
 }
 

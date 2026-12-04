@@ -87,10 +87,11 @@ public struct EstiloTipo: Equatable, Sendable {
 public enum Tipos {
     /// Título grande da tela (cabeçalho expandido, Entrar).
     public static let titulo32 = EstiloTipo(.titulo, 32, .negrito)
-    public static let titulo24 = EstiloTipo(.titulo, 24, .negrito)
-    public static let titulo20 = EstiloTipo(.titulo, 20, .negrito)
+    // 1.1: peso 700 só na marca (titulo32) e no placar/valor; títulos de tela e seção em 600.
+    public static let titulo24 = EstiloTipo(.titulo, 24, .seminegrito)
+    public static let titulo20 = EstiloTipo(.titulo, 20, .seminegrito)
     /// Título do cabeçalho encolhido (17, centralizado).
-    public static let cabecalho17 = EstiloTipo(.titulo, 17, .negrito)
+    public static let cabecalho17 = EstiloTipo(.titulo, 17, .seminegrito)
     public static let corpo17 = EstiloTipo(.corpo, 17, .regular)
     public static let corpo15 = EstiloTipo(.corpo, 15, .regular)
     public static let corpo13 = EstiloTipo(.corpo, 13, .regular)
@@ -98,6 +99,12 @@ public enum Tipos {
     public static let legenda11 = EstiloTipo(.corpo, 11, .medio)
     /// Dinheiro e saldo em destaque: Poppins Bold, tabular.
     public static let valor = EstiloTipo(.titulo, 28, .negrito, tabular: true)
+    /// 1.1: valor de indicador (22/600 tabular) — rótulo em cima, contexto embaixo.
+    public static let indicador = EstiloTipo(.titulo, 22, .seminegrito, tabular: true)
+    /// 1.1: placar do resultado (22/700 tabular).
+    public static let placar = EstiloTipo(.titulo, 22, .negrito, tabular: true)
+    /// 1.1: título de seção dentro do cartão (15/600).
+    public static let secao15 = EstiloTipo(.titulo, 15, .seminegrito)
 }
 
 /// H5 (acessibilidade): quantas linhas um texto de LISTA pode ocupar. Nos tamanhos de

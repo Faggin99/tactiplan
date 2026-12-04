@@ -129,10 +129,17 @@ data class Cores(
     val skeleton: Cor,
     val sombra1: Cor, val sombra2: Cor,
     val escuro: Boolean,
+    /** 1.1: FAIXA do topo (Semana/Jogos/Elenco) = a cor do clube (marinho sem cor), com o texto que passa AA. */
+    val faixa: Cor = Cor.de(NAVY), val sobreFaixa: Cor = Cor.de(BRANCO), val sobreFaixa2: Cor = Cor.de(BRANCO, 0.78),
+    /** Fundo translúcido de controle sobre a faixa (setas, pílulas). */
+    val faixaControle: Cor = Cor.de(BRANCO, 0.16),
+    /** Sinais com significado: resultado (V/E/D) e situação do atleta (disponível/transição/DM). */
+    val sinalVerde: Cor = Cor.de("#16A34A"), val sinalAmbar: Cor = Cor.de("#F59E0B"),
+    val sinalVermelho: Cor = Cor.de("#DC2626"), val sinalNeutro: Cor = Cor.de("#94A3B8"),
 )
 
 object Tokens {
-    const val raioCard = 20.0
+    const val raioCard = 14.0
     const val raioCampo = 14.0
     const val alvoToque = 48.0
     val escalaTipo = listOf(32.0, 24.0, 20.0, 17.0, 15.0, 13.0, 11.0)
@@ -142,7 +149,7 @@ object Tokens {
 
 internal fun coresClaras(acao: String): Cores = Cores(
     tinta = Cor.de(NAVY), tinta2 = Cor.de("#526077"), tinta3 = Cor.de("#94A3B8"),
-    fundo = Cor.de("#F2F4F7"), superficie = Cor.de("#FFFFFF"), borda = Cor.de("#E3E7ED"),
+    fundo = Cor.de("#F3F4F6"), superficie = Cor.de("#FFFFFF"), borda = Cor.de("#E2E8F0"),
     lime = Cor.de(LIME),
     heroi = Cor.de(NAVY), sobreHeroi = Cor.de("#FFFFFF"), sobreHeroi2 = Cor.de("#FFFFFF", 0.72),
     heroiDivisoria = Cor.de("#FFFFFF", 0.14), heroiBorda = Cor.de("#FFFFFF", 0.0),
@@ -177,6 +184,31 @@ internal fun coresEscuras(acao: String): Cores {
         erro = Cor.de("#F87171"), skeleton = Cor.de("#273449"),
         sombra1 = Cor.de("#000000", 0.30), sombra2 = Cor.de("#000000", 0.40),
         escuro = true,
+        sinalVerde = Cor.de("#22C55E"), sinalAmbar = Cor.de("#FBBF24"), sinalVermelho = Cor.de("#F87171"), sinalNeutro = Cor.de("#64748B"),
+    )
+}
+
+/** Mistura `a` com `b` (t = 0 → a, 1 → b). */
+internal fun misturar(a: String, b: String, t: Double): String {
+    val x = parseHex(a) ?: return a
+    val y = parseHex(b) ?: return a
+    return toHex(DoubleArray(3) { x[it] + (y[it] - x[it]) * t })
+}
+
+/**
+ * A faixa do topo: a cor do clube (no escuro, a do escuro ou a do claro, puxada 30% para o fundo para não
+ * ofuscar); sem cor, o marinho da marca. O texto é o branco ou o navy que passar AA (trava de contraste).
+ */
+internal fun comFaixa(c: Cores, clube: String?): Cores {
+    val base = when {
+        clube == null -> if (c.escuro) "#1C2A45" else NAVY
+        c.escuro -> misturar(clube, "#0B1120", 0.30)
+        else -> clube
+    }
+    val sobre = textoSobre(base)
+    return c.copy(
+        faixa = Cor.de(base), sobreFaixa = Cor.de(sobre), sobreFaixa2 = Cor.de(sobre, 0.78),
+        faixaControle = Cor.de(sobre, if (sobre == BRANCO) 0.16 else 0.10),
     )
 }
 
@@ -188,9 +220,9 @@ fun corDoClube(p: Personalizacao?, escuro: Boolean): String? {
 
 /** A paleta das telas com a cor do clube (ou o azul do TactiPlan) e a trava de contraste. */
 fun coresDoClube(p: Personalizacao?, escuro: Boolean): Cores {
-    if (escuro) return coresEscuras(corDoClube(p, true) ?: ACAO_PADRAO_ESCURO)
+    if (escuro) return comFaixa(coresEscuras(corDoClube(p, true) ?: ACAO_PADRAO_ESCURO), corDoClube(p, true))
     val acao = corDoClube(p, false) ?: ACAO_PADRAO
-    val c = coresClaras(acao)
+    val c = comFaixa(coresClaras(acao), corDoClube(p, false))
     // Cor quase igual ao fundo (ex.: branco): o botão sumiria — preenche com a versão legível.
     if (contraste(acao, c.superficie.hex) < 1.5) {
         return c.copy(acao = c.acaoTinta, sobreAcao = Cor.de(textoSobre(c.acaoTinta.hex)))

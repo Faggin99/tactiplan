@@ -32,7 +32,7 @@ import Testing
         #expect(c.acao.hex == ACAO_PADRAO)
         #expect(c.sobreAcao.hex == BRANCO)
         #expect(c.heroi.hex == NAVY)
-        #expect(c.fundo.hex == "#F2F4F7")
+        #expect(c.fundo.hex == "#F3F4F6")
         let e = coresDoClube(nil, escuro: true)
         #expect(e.escuro)
         #expect(contraste(e.acaoTinta.hex, e.superficie.hex) >= AA)

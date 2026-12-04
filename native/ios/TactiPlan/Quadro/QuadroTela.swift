@@ -196,13 +196,11 @@ struct QuadroTela: View {
             } else if modelo.visiveis.isEmpty {
                 Cartao { EstadoVazio(icone: "magnifyingglass", titulo: "Nada encontrado", texto: "Nenhuma jogada com \"\(modelo.busca)\".") }
             } else {
-                ListaAgrupada {
-                    ForEach(Array(modelo.visiveis.enumerated()), id: \.element.id) { i, j in
-                        if i > 0 { Divisoria() }
-                        LinhaAgrupada(titulo: j.nome.isEmpty ? "Sem nome" : j.nome, detalhe: resumoJogada(j), aoTocar: { assistir = j }) {
-                            MiniaturaJogada(jogada: j)
-                        }
-                        .contextMenu { menu(j) }
+                // 1.1: grade de 2 colunas com a miniatura grande (1º quadro) e as etiquetas
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)],
+                          spacing: 12) {
+                    ForEach(modelo.visiveis, id: \.id) { j in
+                        CartaoJogada(jogada: j, aoTocar: { assistir = j }) { menu(j) }
                     }
                 }
             }
@@ -223,6 +221,8 @@ struct QuadroTela: View {
 /// Miniatura: o 1º quadro desenhado pequeno (mesmo desenho do campo).
 struct MiniaturaJogada: View {
     let jogada: Jogada
+    /// Largura na tela (a altura segue a proporção 336 × 216 do campo deitado).
+    var largura: CGFloat = 56
     var body: some View {
         let q = jogada.quadros.first
         CampoQuadro { t in
@@ -230,10 +230,60 @@ struct MiniaturaJogada: View {
                        tipo: jogada.tipoCampo, vista: jogada.vista, pecas: q?.elementos ?? [], desenhos: q?.desenhos ?? [],
                        corA: jogada.bruto["team_a_color"]?.texto ?? "#3b82f6", corB: jogada.bruto["team_b_color"]?.texto ?? "#ef4444")
         }
-        .scaleEffect(1 / 6, anchor: .topLeading)
-        .frame(width: 56 * 6, height: 36 * 6, alignment: .topLeading)
-        .frame(width: 56, height: 36, alignment: .topLeading)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .frame(width: 336, height: 216, alignment: .topLeading)
+        .scaleEffect(largura / 336, anchor: .topLeading)
+        .frame(width: largura, height: largura * 216 / 336, alignment: .topLeading)
+        .clipShape(RoundedRectangle(cornerRadius: largura > 100 ? 8 : 6))
         .accessibilityHidden(true)
+    }
+}
+
+/// Cartão da jogada na grade (1.1): miniatura do 1º quadro com o formato, nome, quadros e "criada em";
+/// segurar abre as ações (Assistir, Editar, Duplicar, Renomear, Excluir).
+struct CartaoJogada<Acoes: View>: View {
+    let jogada: Jogada
+    let aoTocar: () -> Void
+    private let menu: AnyView
+    @Environment(\.tema) private var tema
+
+    init(jogada: Jogada, aoTocar: @escaping () -> Void, @ViewBuilder menu: () -> Acoes) {
+        self.jogada = jogada
+        self.aoTocar = aoTocar
+        self.menu = AnyView(menu())
+    }
+
+    var body: some View {
+        let c = tema.cores
+        Button(action: aoTocar) {
+            VStack(alignment: .leading, spacing: 8) {
+                GeometryReader { g in MiniaturaJogada(jogada: jogada, largura: g.size.width) }
+                    .aspectRatio(336 / 216, contentMode: .fit)
+                    .overlay(alignment: .topLeading) {
+                        Text(siglaDoCampo(jogada.tipoCampo))
+                            .font(Tipos.legenda11.comPeso(.seminegrito).font)
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.55)))
+                            .padding(6)
+                    }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(jogada.nome.isEmpty ? "Sem nome" : jogada.nome)
+                        .font(Tipos.corpo15.comPeso(.seminegrito).font).foregroundColor(c.tinta.color).linhasAcessiveis(2)
+                    Text(resumoJogada(jogada)).font(Tipos.corpo13.comTamanho(12).font).foregroundColor(c.tinta2.color)
+                        .linhasAcessiveis(3)
+                }
+                .padding(.horizontal, 4)
+                Spacer(minLength: 0)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: CGFloat(Tokens.raioCard), style: .continuous).fill(c.superficie.color))
+            .overlay(RoundedRectangle(cornerRadius: CGFloat(Tokens.raioCard), style: .continuous).stroke(c.borda.color, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: CGFloat(Tokens.raioCard), style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .contextMenu { menu }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Abre a jogada. Segure para editar, duplicar, renomear ou excluir.")
     }
 }

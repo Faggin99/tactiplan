@@ -35,7 +35,7 @@ android {
         targetSdk = 36
         versionCode = numeroBuild
         // Mesma versão de loja do iOS (MARKETING_VERSION do project.yml).
-        versionName = "1.0.0"
+        versionName = "1.1.0"
     }
 
     signingConfigs {

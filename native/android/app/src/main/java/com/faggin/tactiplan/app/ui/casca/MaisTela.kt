@@ -184,16 +184,11 @@ fun MaisTela(amb: AmbienteClube) {
         ListaAgrupada("Aparência") {
             val escolha = com.faggin.tactiplan.app.ui.LocalEscolhaTema.current
             LinhaAgrupada(Icones.contrasteIcone, "Tema", com.faggin.tactiplan.app.dados.TEXTO_MODO_TEMA)
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                val modos = com.faggin.tactiplan.app.dados.ModoTema.entries
-                modos.forEachIndexed { i, m ->
-                    SegmentedButton(
-                        selected = escolha.modo == m, onClick = { escolha.mudar(m) },
-                        shape = SegmentedButtonDefaults.itemShape(i, modos.size),
-                        colors = SegmentedButtonDefaults.colors(
-                            activeContainerColor = TactiPlan.cores.acaoSuave, activeContentColor = TactiPlan.cores.acaoTinta),
-                        modifier = Modifier.testTag("mais:tema:${m.chave}"),
-                    ) { Text(m.rotulo) }
+            // 1.1: pílulas "tinta" (o segmentado quebrava "Automático" em duas linhas)
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.faggin.tactiplan.app.dados.ModoTema.entries.forEach { m ->
+                    com.faggin.tactiplan.app.ui.comum.PilulaFiltro(m.rotulo, escolha.modo == m, { escolha.mudar(m) },
+                        Modifier.testTag("mais:tema:${m.chave}"))
                 }
             }
         }

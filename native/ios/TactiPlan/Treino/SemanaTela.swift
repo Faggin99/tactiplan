@@ -1,6 +1,8 @@
 import SwiftUI
 import TactiPlanKit
 
+// 1.1 ("Prancheta de bolso"): faixa do clube com o QUADRO DA SEMANA (ímãs por pilar) e os indicadores,
+// cartão "Hoje" com uma linha por atividade, ações com nome e a Programação com chips (PainelSemanaIOS.swift).
 // Aba Semana (T1): a grade 7 × 6 do web vira lista de 7 dias. Pílulas da semana (‹ 19–25 out ›,
 // "Hoje"), herói do dia de hoje (tempo, pilar predominante POR TEMPO, tema do mês), uma linha por
 // dia (tipo, pilar, barra dos pilares, minutos, distância ideal, 📎) e o PDF da semana.
@@ -107,48 +109,16 @@ struct SemanaTela: View {
         _exportar = StateObject(wrappedValue: ExportadorRelatorio(servico: servico, aoSessaoAcabar: aoSessaoAcabar))
     }
 
+    /// Navegação programática (cartão "Hoje" e colunas do quadro).
+    @State private var abrirData: String?
+    @State private var abrirDiaAtivo = false
+    @State private var abrirJogoId: String?
+    @State private var abrirJogoAtivo = false
+
+    private var temFaixa: Bool { contexto.clube != nil && contexto.pode("training:view") }
+
     var body: some View {
-        TelaGrande(ABA_SEMANA.rotulo, aoAtualizar: { await modelo.carregar(forcar: true) }) {
-            HStack(spacing: 4) {
-                if contexto.clube != nil && contexto.pode("stats:view") {
-                    NavigationLink {
-                        EstatisticasTela(sessao: sessao, contexto: contexto, api: app.apiEstatisticas(sessao, contexto),
-                                         treino: app.servicoTreino(sessao, contexto), jogos: false,
-                                         aoSessaoAcabar: { [token = sessao.token] e in app.controle.tratarErro(e, token: token) })
-                    } label: {
-                        Image(systemName: "chart.bar.xaxis").font(.system(size: 18, weight: .semibold))
-                            .frame(width: ALVO_TOQUE, height: ALVO_TOQUE)
-                    }
-                    .accessibilityLabel("Estatísticas de treino")
-                }
-                if contexto.clube != nil && contexto.pode("training:view") {
-                    Button { verArquivos = true } label: {
-                        Image(systemName: "paperclip").font(.system(size: 18, weight: .semibold))
-                            .frame(width: ALVO_TOQUE, height: ALVO_TOQUE)
-                            .overlay(alignment: .topTrailing) {
-                                if !modelo.arquivosSemana.isEmpty {
-                                    Text("\(modelo.arquivosSemana.count)")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(tema.cores.sobreAcao.color)
-                                        .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
-                                        .background(Capsule().fill(tema.cores.acao.color))
-                                        .offset(x: -4, y: 6)
-                                }
-                            }
-                    }
-                    .accessibilityLabel(rotuloArquivosSemana(modelo.arquivosSemana.count))
-                }
-                if podeExportarSemana {
-                    Button { exportarSemana() } label: {
-                        Image(systemName: "doc.richtext").font(.system(size: 18, weight: .semibold))
-                            .frame(width: ALVO_TOQUE, height: ALVO_TOQUE)
-                    }
-                    .accessibilityLabel("Exportar a semana em PDF")
-                    .disabled(exportar.ocupado)
-                }
-                LogoClube(personalizacao: contexto.clube?.personalizacao, tamanho: 36)
-            }
-        } conteudo: {
+        TelaGrande(ABA_SEMANA.rotulo, subtitulo: contexto.clube?.nome, aoAtualizar: { await modelo.carregar(forcar: true) }) {
             FaixasDoTopo(contexto: contexto, sessao: sessao)
             if contexto.clube == nil {
                 Cartao { EstadoVazio(icone: "sportscourt", titulo: "Nenhum clube ainda",
@@ -157,9 +127,16 @@ struct SemanaTela: View {
                 Cartao { EstadoVazio(icone: "lock", titulo: "Sem acesso aos treinos",
                                      texto: "Peça ao responsável pela equipe a permissão de ver treinos.") }
             } else {
-                navegacao
+                acoes
                 conteudo
             }
+        }
+        .faixa(temFaixa) {
+            FaixaSemana(clube: contexto.clube, semana: modelo.semana, colunas: quadroDaSemana(modelo.dias),
+                        indicadores: carregandoSemana || erroSemana ? nil : indicadoresDaSemana(modelo.dias),
+                        hoje: modelo.hoje, carregando: carregandoSemana, foraDeHoje: !modelo.ehSemanaAtual,
+                        mudarSemana: { modelo.ir($0) },
+                        abrirDia: { data in abrirData = data; abrirDiaAtivo = true })
         }
         .task { await modelo.carregar() }
         .modifier(ApresentacaoRelatorio(exportar: exportar))
@@ -167,6 +144,56 @@ struct SemanaTela: View {
             ArquivosSemanaFolha(modelo: modelo, podeEditar: contexto.podeEditar("training:edit"), base: app.base)
                 .environment(\.tema, tema)
                 .environmentObject(app)
+        }
+        .navigationDestination(isPresented: $abrirDiaAtivo) {
+            if let data = abrirData, let d = modelo.dia(data) { destino(d) }
+        }
+        .navigationDestination(isPresented: $abrirJogoAtivo) {
+            if let id = abrirJogoId {
+                JogoTela(sessaoId: id, sessao: sessao, contexto: contexto,
+                         servico: app.servicoJogo(sessao, contexto), treino: modelo.servico,
+                         fila: app.filaJogos(sessao.me.usuario.id), aoSessaoAcabar: modelo.aoSessaoAcabar)
+            }
+        }
+    }
+
+    private var carregandoSemana: Bool {
+        modelo.estado == .carregando && modelo.dias.allSatisfy { $0.id == nil }
+    }
+
+    private var erroSemana: Bool {
+        if case .erro = modelo.estado { return true }
+        return false
+    }
+
+    /// Ações do topo com NOME (antes: 3 ícones soltos na barra).
+    private var acoes: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if contexto.pode("stats:view") {
+                    NavigationLink {
+                        EstatisticasTela(sessao: sessao, contexto: contexto, api: app.apiEstatisticas(sessao, contexto),
+                                         treino: app.servicoTreino(sessao, contexto), jogos: false,
+                                         aoSessaoAcabar: { [token = sessao.token] e in app.controle.tratarErro(e, token: token) })
+                    } label: { PilulaAcao(rotulo: "Estatísticas", icone: "chart.bar.xaxis") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Estatísticas de treino")
+                }
+                Button { verArquivos = true } label: {
+                    PilulaAcao(rotulo: "Arquivos", icone: "paperclip", contador: modelo.arquivosSemana.count)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(rotuloArquivosSemana(modelo.arquivosSemana.count))
+                if podeExportarSemana {
+                    Button { exportarSemana() } label: {
+                        PilulaAcao(rotulo: "Exportar", icone: "doc.richtext", ocupado: exportar.ocupado)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(exportar.ocupado ? "Gerando o PDF" : "Exportar a semana em PDF")
+                    .disabled(exportar.ocupado)
+                }
+            }
+            .padding(.vertical, 2)
         }
     }
 
@@ -178,44 +205,6 @@ struct SemanaTela: View {
         guard let clube = contexto.clube else { return }
         exportar.iniciar(tipo: "semana", corpo: corpoRelatorioSemana(modelo.semana, clubeId: clube.id),
                          nome: nomePdfDaSemana(modelo.semana, clube: clube.nome), usuarioId: sessao.me.usuario.id)
-    }
-
-    // ‹ 19–25 out ›  [Hoje]
-    private var navegacao: some View {
-        let c = tema.cores
-        return HStack(spacing: 8) {
-            HStack(spacing: 0) {
-                Button { modelo.ir(-1) } label: {
-                    Image(systemName: "chevron.left").frame(width: ALVO_TOQUE, height: ALVO_TOQUE)
-                }
-                .accessibilityLabel("Semana anterior")
-                Text(rotuloPeriodo(modelo.semana))
-                    .tipo(Tipos.corpo15.comPeso(.seminegrito))
-                    .foregroundColor(c.tinta.color)
-                    .frame(minWidth: 110)
-                    .accessibilityLabel("Semana de \(rotuloPeriodo(modelo.semana))")
-                Button { modelo.ir(1) } label: {
-                    Image(systemName: "chevron.right").frame(width: ALVO_TOQUE, height: ALVO_TOQUE)
-                }
-                .accessibilityLabel("Próxima semana")
-            }
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundColor(c.acaoTinta.color)
-            .background(Capsule().fill(c.superficie.color))
-            .overlay(Capsule().stroke(c.borda.color, lineWidth: 1))
-            if !modelo.ehSemanaAtual {
-                Button("Hoje") { modelo.ir(0) }
-                    .font(Tipos.corpo13.comPeso(.seminegrito).font)
-                    .padding(.horizontal, 14).frame(minHeight: ALVO_TOQUE)
-                    .foregroundColor(c.acaoTinta.color)
-                    .background(Capsule().fill(c.acaoSuave.color))
-            }
-            Spacer(minLength: 0)
-            if exportar.ocupado { ProgressView().accessibilityLabel("Gerando o PDF") }
-        }
-        .gesture(DragGesture(minimumDistance: 30).onEnded { g in
-            if g.translation.width < -60 { modelo.ir(1) } else if g.translation.width > 60 { modelo.ir(-1) }
-        })
     }
 
     @ViewBuilder
@@ -230,15 +219,18 @@ struct SemanaTela: View {
             }
         default:
             if modelo.ehSemanaAtual, let d = modelo.dia(modelo.hoje) {
-                NavigationLink { destino(d) } label: { HeroiDoDia(dia: d, tema: modelo.tema) }
-                    .buttonStyle(.plain)
+                CartaoHoje(dia: d, clube: contexto.clube, tema: modelo.tema,
+                           abrirDia: { abrirData = d.data; abrirDiaAtivo = true },
+                           abrirJogo: contexto.pode("games:view") ? { id in abrirJogoId = id; abrirJogoAtivo = true } : nil)
+            } else if let frase = modelo.tema?.frase {
+                FaixaTom(icone: "target", texto: frase, tom: .info)
             }
-            RotuloSecao("Dias").padding(.horizontal, 4).padding(.top, 4)
-            Cartao(preenchimento: PREENCHIMENTO_LISTA) {
+            CartaoSecao("Programação", icone: "calendar",
+                        preenchimento: EdgeInsets(top: 12, leading: 14, bottom: 4, trailing: 14)) {
                 ForEach(Array(modelo.dias.enumerated()), id: \.element.data) { i, d in
                     if i > 0 { Divisoria() }
                     NavigationLink { destino(d) } label: {
-                        LinhaDoDia(dia: d, hoje: d.data == modelo.hoje, clube: contexto.clube)
+                        LinhaDiaProgramacao(dia: d, hoje: d.data == modelo.hoje, clube: contexto.clube)
                     }
                     .buttonStyle(.plain)
                 }
@@ -248,121 +240,6 @@ struct SemanaTela: View {
 
     private func destino(_ d: Dia) -> some View {
         DiaTela(data: d.data, modelo: modelo, sessao: sessao, contexto: contexto)
-    }
-}
-
-/// Herói de hoje: "Hoje · quarta, 21/10", tipo, minutos, pilar e tema do mês.
-struct HeroiDoDia: View {
-    let dia: Dia
-    let tema: TemaDoMes?
-
-    var body: some View {
-        let r = resumoDoDiaInteiro(dia)
-        // "2 períodos · 90+60" — sem a divisão quando só um período tem minutos (nunca "125+0")
-        let selo = seloPeriodos(dia).map { sl in divisaoMinutos(dia).map { "\(sl) · \($0)" } ?? sl }
-        let frase = [fraseDoHeroi(r), selo, tema?.frase].compactMap { $0 }.joined(separator: "\n")
-        let valorTreino = textoTotalComGoleiro(r) ?? (r.transicao && r.blocosComAtividade > 0 ? "Transição" : "Sem atividades")
-        CartaoHeroi(rotulo: "Hoje · \(rotuloDiaMinusculo(dia.data))", selo: r.tipo.rotulo,
-                    valor: r.tipo == .treino ? valorTreino : tituloDaLinha(r),
-                    frase: frase)
-            .accessibilityHint("Abre o dia")
-    }
-}
-
-/// Uma linha da lista de dias.
-struct LinhaDoDia: View {
-    let dia: Dia
-    let hoje: Bool
-    var clube: Clube? = nil
-    @Environment(\.tema) private var tema
-
-    var body: some View {
-        let c = tema.cores
-        let r = resumoDoDiaInteiro(dia)
-        let jogo = periodoDeJogo(dia)
-        let sd = siglaEDia(dia.data)
-        HStack(spacing: 12) {
-            VStack(spacing: 0) {
-                Text(sd.sigla).font(Tipos.legenda11.comPeso(.seminegrito).font)
-                Text(sd.dia).font(Tipos.titulo20.font)
-            }
-            .foregroundColor(hoje ? c.sobreAcao.color : c.tinta.color)
-            .frame(width: 48, height: 52)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(hoje ? c.acao.color : c.neutroFundo.color))
-            VStack(alignment: .leading, spacing: 4) {
-                // dia de jogo: os dois escudos (mandante primeiro) e o horário embaixo
-                if let jogo {
-                    HStack(spacing: 8) {
-                        EscudosDoJogo(clube: clube, jogo: jogo, tamanho: 24)
-                        if let h = horarioDoJogo(jogo.horario) {
-                            Text(h).tipo(Tipos.corpo13.comPeso(.seminegrito)).foregroundColor(c.tinta2.color)
-                        }
-                    }
-                }
-                HStack(spacing: 6) {
-                    if r.tipo == .jogo && jogo == nil { Image(systemName: "trophy.fill").foregroundColor(c.avisoTinta.color) }
-                    if r.tipo == .descanso { Image(systemName: "moon.fill").foregroundColor(c.tinta2.color) }
-                    if r.tipo == .avaliacao || r.avaliacao != nil { Image(systemName: "checklist").foregroundColor(c.acaoTinta.color) }
-                    Text(tituloDaLinhaDoDia(dia))
-                        .font(Tipos.corpo15.comPeso(.seminegrito).font)
-                        .foregroundColor(c.tinta.color)
-                        .linhasAcessiveis(2)
-                    if let selo = seloPeriodos(dia) { Pastilha(texto: selo, tom: .neutro) }
-                }
-                if !r.minutosPorPilar.isEmpty { BarraPilares(r: r) }
-                let det = detalheDaLinha(r)
-                if !det.isEmpty || r.anexos > 0 {
-                    HStack(spacing: 6) {
-                        if !det.isEmpty { Text(det) }
-                        if r.anexos > 0 {
-                            Label("\(r.anexos)", systemImage: "paperclip")
-                                .accessibilityLabel(contagem(r.anexos, "anexo", "anexos"))
-                        }
-                    }
-                    .tipo(Tipos.corpo13)
-                    .foregroundColor(c.tinta2.color)
-                }
-            }
-            Spacer(minLength: 0)
-            Seta()
-        }
-        .padding(.vertical, 10)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(rotuloAcessivel(r))
-        .accessibilityAddTraits(.isButton)
-    }
-
-    private func rotuloAcessivel(_ r: ResumoDia) -> String {
-        var p = [rotuloDiaCurto(dia.data) + (hoje ? ", hoje" : ""), tituloDaLinhaDoDia(dia)]
-        if let h = periodoDeJogo(dia).flatMap({ horarioDoJogo($0.horario) }) { p.append("às \(h)") }
-        if let selo = seloPeriodos(dia) { p.append(divisaoMinutos(dia).map { "\(selo): \($0) minutos" } ?? selo) }
-        let d = detalheDaLinha(r)
-        if !d.isEmpty { p.append(d) }
-        if r.anexos > 0 { p.append(contagem(r.anexos, "anexo", "anexos")) }
-        return p.joined(separator: ". ")
-    }
-}
-
-/// Barra fina com a fatia de cada pilar (por minutos; sem minutos, partes iguais).
-struct BarraPilares: View {
-    let r: ResumoDia
-
-    var body: some View {
-        let total = r.minutosPorPilar.map(\.minutos).reduce(0, +)
-        GeometryReader { g in
-            HStack(spacing: 2) {
-                ForEach(r.minutosPorPilar, id: \.pilar) { p in
-                    let f = total > 0 ? Double(p.minutos) / Double(total) : 1 / Double(r.minutosPorPilar.count)
-                    Capsule().fill(corDoPilar(p.pilar))
-                        .frame(width: max(4, (g.size.width - CGFloat(r.minutosPorPilar.count - 1) * 2) * f))
-                }
-            }
-        }
-        .frame(height: 5)
-        .frame(maxWidth: 180)
-        .accessibilityHidden(true)
     }
 }
 

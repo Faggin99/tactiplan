@@ -15,6 +15,15 @@ public enum TipoCampo {
     public static let todos = [futebol11, futebol7, futsal]
 }
 
+/// Etiqueta do formato na miniatura da jogada (1.1): "F11" · "F7" · "Futsal". Paridade: Campo.kt.
+public func siglaDoCampo(_ tipo: String?) -> String {
+    switch tipo {
+    case TipoCampo.futebol7: return "F7"
+    case TipoCampo.futsal: return "Futsal"
+    default: return "F11"
+    }
+}
+
 public enum VistaCampo {
     public static let inteiro = "full"
     public static let metadeEsquerda = "left_half"
