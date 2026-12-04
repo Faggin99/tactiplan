@@ -500,7 +500,7 @@ struct FotosDaSecao: View {
     }
 
     @ViewBuilder
-    private func miniatura(_ m: MidiaAnalise, c: Cores) -> some View {
+    private func miniatura(_ m: MidiaAnalise, c: CoresTema) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ZStack(alignment: .topTrailing) {
                 Group {
