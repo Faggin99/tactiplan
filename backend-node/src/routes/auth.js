@@ -37,8 +37,10 @@ async function revogarSessoesDoApp(userId) {
   }
 }
 
+// `lg` = quando a pessoa entrou de verdade (senha/Google/Apple). A sessão do web se renova com o uso
+// (middleware/auth.js, X-Novo-Token) até SESSAO_MAX_DIAS depois desse login.
 function generateToken(user) {
-  return jwt.sign({ id: user.id, email: user.email }, jwtSecret, { expiresIn: jwtExpiresIn });
+  return jwt.sign({ id: user.id, email: user.email, lg: Math.floor(Date.now() / 1000) }, jwtSecret, { expiresIn: jwtExpiresIn });
 }
 
 // POST /api/auth/register

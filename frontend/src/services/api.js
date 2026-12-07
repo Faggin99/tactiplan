@@ -37,6 +37,12 @@ class ApiClient {
 
     const response = await fetch(url, config);
 
+    // Sessão renovada com o uso (07/12/2026): o servidor manda um token novo quando o atual tem mais de 1 dia.
+    const novoToken = response.headers.get('X-Novo-Token');
+    if (novoToken && localStorage.getItem('auth_token')) {
+      try { localStorage.setItem('auth_token', novoToken); } catch (_) { /* sem storage: segue com o atual */ }
+    }
+
     if (!response.ok) {
       if (response.status === 401) {
         // Endpoints de autenticação usam 401 pra ERRO DE NEGÓCIO (senha
@@ -49,8 +55,10 @@ class ApiClient {
           localStorage.removeItem('auth_token');
           // Volta para onde a pessoa estava depois do login (ex.: link de convite).
           const atual = (window.location.hash || '').replace(/^#/, '');
-          const voltar = atual && !atual.startsWith('/login') && atual !== '/' ? `?redirect=${encodeURIComponent(atual)}` : '';
-          window.location.href = `/#/login${voltar}`;
+          // `sessao=expirada`: a tela de entrar explica o que houve (antes a pessoa via "sem permissão" e achava
+          // que a conta tinha vencido ou estava cobrando — caso do Lauro, 07/12/2026).
+          const voltar = atual && !atual.startsWith('/login') && atual !== '/' ? `&redirect=${encodeURIComponent(atual)}` : '';
+          window.location.href = `/#/login?sessao=expirada${voltar}`;
           throw new Error(body.error || body.message || 'Sessão expirada');
         }
         const err = new Error(body.error || body.message || 'Falha na autenticação');

@@ -446,3 +446,12 @@ Spec única: `native/PARIDADE-27-11.md`. Android e iOS (Kit + telas) ganharam:
   filtro + "Pastas" na barra, seletor no detalhe e no Salvar sessão) e no iOS (FlowChips + PastasFolha, "Mover para pasta" no ⋯, pergunta
   "Guardar numa pasta?" depois de salvar). PrivacyInfo.xcprivacy completo (fotos/vídeos, outro conteúdo, ID do usuário, falhas).
   1ª versão oficial: AAB vc12; iOS pelo Codemagic (guia /var/www/arquivos/TactiPlan-App-Store-passo-a-passo.pdf).
+
+## Ajustes de 07/12/2026
+- SESSÃO DO WEB RENOVADA COM O USO (caso do Lauro: o JWT de 7 dias vencia, o site mostrava "sem permissão para editar
+  treinos" e ele achou que a conta tinha vencido/estava cobrando — a conta dele é Cortesia vitalícia e estava normal).
+  `middleware/auth.js` `renovarSessaoWeb`: JWT do web com mais de 1 dia → cabeçalho `X-Novo-Token` (7 dias novos, mesmo `lg`);
+  `api.js` troca o `auth_token` guardado. Teto `SESSAO_MAX_DIAS` (60) desde o login real (`lg` gravado no generateToken; token
+  antigo sem `lg` conta do `iat`). Token com `scope` (admin 12h) nunca renova. CORS expõe o cabeçalho. Teste: tests/sessao-renovada.test.js.
+- 401 de sessão vencida leva a `/#/login?sessao=expirada&redirect=…`; a tela de entrar explica ("Sua sessão terminou por
+  segurança… sua conta e seus dados estão normais").

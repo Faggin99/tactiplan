@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const { jwtSecret } = require('../config/auth');
+const { jwtSecret, jwtExpiresIn } = require('../config/auth');
 const { query } = require('../config/database');
 const { effectivePermissionsForMember, PERMISSIONS } = require('../utils/permissions');
 const { travaClubeArquivado } = require('../utils/clubArquivado');
@@ -24,6 +24,23 @@ function validarTokenApp(req, token) {
     req._validacaoApp = { token, promessa: appSessoes.validar(token) };
   }
   return req._validacaoApp.promessa;
+}
+
+// SESSÃO DO WEB QUE SE RENOVA COM O USO (07/12/2026): o JWT vale 7 dias; quem usa o sistema recebe, a cada
+// requisição com o token de mais de 1 dia, um token novo no cabeçalho X-Novo-Token (o front troca o guardado).
+// Assim a sessão só vence depois de 7 dias SEM usar — o treinador não é mais derrubado toda semana. Teto: até
+// SESSAO_MAX_DIAS desde o login de verdade (`lg`; token antigo sem `lg` conta do `iat`), depois pede login.
+const SESSAO_MAX_DIAS = Number(process.env.SESSAO_MAX_DIAS || 60);
+const RENOVAR_DEPOIS_S = 24 * 3600;
+function renovarSessaoWeb(res, decoded) {
+  try {
+    const agora = Math.floor(Date.now() / 1000);
+    if (!decoded?.iat || decoded.scope || agora - decoded.iat < RENOVAR_DEPOIS_S) return; // token com escopo (admin 12h) nunca renova
+    const lg = Number(decoded.lg || decoded.iat);
+    if (agora - lg > SESSAO_MAX_DIAS * 86400) return;
+    const novo = jwt.sign({ id: decoded.id, email: decoded.email, lg }, jwtSecret, { expiresIn: jwtExpiresIn });
+    res.setHeader('X-Novo-Token', novo);
+  } catch (_) { /* renovar é bônus: nunca derruba a requisição */ }
 }
 
 // Cache pequeno por user_id pra reduzir queries por request — invalida em 30s
@@ -136,6 +153,7 @@ const authMiddleware = async (req, res, next) => {
       dbRole = userCheck.rows[0].role;
     }
     req.user = { id: decoded.id, email: decoded.email, role: dbRole, viaApp: !!doApp };
+    if (!doApp) renovarSessaoWeb(res, decoded);
 
     let accessible = { workspaces: [], clubs: [] };
     try {
@@ -260,3 +278,4 @@ authMiddleware.validarTokenApp = validarTokenApp;
 authMiddleware.ROTAS_FECHADAS_AO_APP = ROTAS_FECHADAS_AO_APP;
 
 module.exports = authMiddleware;
+module.exports._renovarSessaoWeb = renovarSessaoWeb;

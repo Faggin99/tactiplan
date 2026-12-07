@@ -92,6 +92,11 @@ export function LoginPage() {
         </div>
         <h1 style={titleStyle}>TactiPlan</h1>
         <p style={subtitleStyle}>Faça login para continuar</p>
+        {params.get('sessao') === 'expirada' && (
+          <p role="status" style={{ margin: '0 0 1rem', padding: '0.65rem 0.8rem', borderRadius: '0.5rem', background: `${colors.primary}14`, border: `1px solid ${colors.primary}40`, color: colors.text, fontSize: '0.88rem', lineHeight: 1.45, textAlign: 'center' }}>
+            Sua sessão terminou por segurança. Entre de novo para continuar de onde parou — sua conta e seus dados estão normais.
+          </p>
+        )}
 
         {import.meta.env.VITE_GOOGLE_CLIENT_ID && (
           <>
